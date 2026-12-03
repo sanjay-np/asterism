@@ -66,12 +66,13 @@ impl App {
         let output_width = self.bars.get(bar).map_or(1920.0, |b| b.output_width.max(b.surf.w));
         let left = (centre - w / 2.0).clamp(0.0, (output_width - w).max(0.0)).round() as i32;
         // Just off the bar, under its hover label (exclusive zone 0 keeps it clear of the bar)
+        let off = 22 + self.bar_overlap() as i32;
         if self.theme.on_top {
             layer.set_anchor(Anchor::TOP | Anchor::LEFT);
-            layer.set_margin(22, 0, 0, left);
+            layer.set_margin(off, 0, 0, left);
         } else {
             layer.set_anchor(Anchor::BOTTOM | Anchor::LEFT);
-            layer.set_margin(0, 0, 22, left);
+            layer.set_margin(0, 0, off, left);
         }
         layer.set_size(w as u32, h as u32);
         layer.set_exclusive_zone(0);

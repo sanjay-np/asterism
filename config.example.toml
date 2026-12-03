@@ -19,6 +19,7 @@ percent = true            # numbers beside volume, battery and resources
 media_title = "scroll"    # scroll, short or off
 tray_tint = false         # background apps drawn in the bar's colour
 hot_corner = true         # the bar's top-right corner opens the control centre
+autohide = false          # the bar hides and leaves its room to windows; touch the edge to bring it out
 song_popup = true         # a card with the cover and the title for a moment when the song changes
 polkit_agent = true       # ask for passwords when apps need an administrator's say
 font = "Google Sans Flex" # ships with the bar, as does Poppins; any installed family works

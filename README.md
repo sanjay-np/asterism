@@ -106,6 +106,12 @@ let go of it well off the bar to take it off. For plain left drags, turn on arra
 (Settings → Bar → Arrange, or `asterism msg bar arrange`) and press **Done** when finished.
 Settings → Bar → Arrangement does the same with buttons, and brings back items you took off.
 
+**Hiding the bar.** Settings → Bar → Hide it (`autohide = true`) puts the bar out of sight and
+gives its room to windows. Touch the bar's edge of the screen to bring it out; it slides away
+when you leave it, and stays out while one of its menus is open. `asterism msg bar
+show|hide|toggle` does the same from a keybinding. A bare bar gets a solid strip when it comes
+out, since it may be over a window rather than the wallpaper. The `frame` style doesn't hide.
+
 The top-right corner of the screen opens the control centre; the top-left corner opens your day.
 
 <p align="center"><img src="screenshots/readme/menus-1.png" alt="The music, sound, network and weather menus"></p>
@@ -163,7 +169,8 @@ Apps start in their own systemd scope, so restarting the shell never takes them 
 ## Dock
 
 Your apps on a card at an edge of the screen (the foot by default). It stays hidden until the
-pointer touches that edge, Mod+D, or `asterism msg dock`, and slides away when you leave.
+pointer touches that edge (anywhere along it), Mod+D, or `asterism msg dock`, and slides away
+when you leave.
 
 <p align="center"><img src="screenshots/readme/dock.png" alt="The dock: the apps button, Firefox named as the pointer rests on it, Files, a terminal with three windows, the focused editor marked by an accent pill, an app without an icon on a quiet tile, and the trash" width="70%"></p>
 
@@ -402,6 +409,18 @@ Measured on a 1920×1200 laptop:
 
 ## Installation
 
+**Arch Linux**, from the AUR, with paru or yay (it builds from the latest commit):
+
+```sh
+paru -S asterism-git        # or: yay -S asterism-git
+```
+
+It puts `asterism` in `/usr/bin`, Settings in your app launcher, a systemd user unit, and
+`config.example.toml` in `/usr/share/doc/asterism/`. Optional features name the packages they
+need (`pacman -Qi asterism-git` lists them). Updating is `paru -Syu`, then restart the shell.
+
+**From source:**
+
 ```sh
 git clone https://github.com/sanjay-np/asterism.git && cd asterism
 cargo build --release
@@ -413,7 +432,7 @@ install -Dm644 assets/logo/asterism.svg ~/.local/share/icons/hicolor/scalable/ap
 ```
 
 **Start it with your session.** niri (use the full path; niri may not have `~/.local/bin` on its
-`PATH`):
+`PATH`; from the AUR it's `/usr/bin/asterism`):
 
 ```kdl
 spawn-at-startup "/home/you/.local/bin/asterism"
@@ -425,7 +444,7 @@ Hyprland: `exec-once = asterism` (hyprlang), or `hl.exec_cmd("asterism")` in a
 
 ```sh
 install -Dm644 contrib/asterism.service ~/.config/systemd/user/asterism.service
-systemctl --user enable --now asterism.service
+systemctl --user enable --now asterism.service   # from the AUR, only this line
 ```
 
 **Updating:** run the `install` line again, then `pkill -x asterism; setsid -f
@@ -469,7 +488,7 @@ seconds, with no restart.
 
 | Section | Covers |
 |---|---|
-| *(top level)* | `style`, `size`, `position`, `page_style`, `pages`, `font`, `icons`, `hot_corner`, `outputs`, `song_popup` |
+| *(top level)* | `style`, `size`, `position`, `autohide`, `page_style`, `pages`, `font`, `icons`, `hot_corner`, `outputs`, `song_popup` |
 | `[clock]` · `[layout]` | Clock format; which modules sit left, centre and right |
 | `[commands]` | Commands for settings, lock, suspend, log out, reboot, power off |
 | `[notifications]` · `[notifications.apps]` | Daemon, timeouts, battery warnings; per-app rules |
@@ -525,6 +544,7 @@ pinned = ["firefox", "kitty", "org.gnome.Nautilus"]   # desktop file ids, in ord
 | `widgets [edit\|done]` | Arrange the desktop's widgets, or finish |
 | `dock [show\|hide]` | Bring the dock up, put it away, or toggle it |
 | `bar arrange [on\|off]` | Arrange mode for the bar |
+| `bar show\|hide\|toggle` | With `autohide`: bring the bar out for a moment, or put it away |
 | `night-light [on\|off]` · `awake` | Night light · keep the screen awake |
 | `lock` | Lock the screen |
 | `power button` | What the power button does (`[power] button`) |

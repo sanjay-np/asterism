@@ -580,6 +580,8 @@ pub enum Request {
     Dock(Option<bool>),
     /// Arrange mode on the bar: on, off, or the other way.
     ArrangeBar(Option<bool>),
+    /// With `autohide`, the bar out for a moment (Some(true)), in, or the other way round.
+    Bar(Option<bool>),
     /// The power button was pressed (bound to `asterism msg power button`).
     PowerButton,
 }

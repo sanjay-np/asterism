@@ -333,9 +333,9 @@ pub fn run(config_path: &Path, options: Options) -> anyhow::Result<()> {
         let marquee = HashMap::new();
         let output = model.compositor.focused_output.clone();
         let mut placed = Default::default();
-        render_bar(&mut surf, &mut painter, &theme, &model, &config, &tools, &marquee, &output, options.width, None, &mut placed, Some(&ground));
+        render_bar(&mut surf, &mut painter, &theme, &model, &config, &tools, &marquee, &output, options.width, None, &mut placed, Some(&ground), true);
         std::thread::sleep(Duration::from_millis(500));
-        render_bar(&mut surf, &mut painter, &theme, &model, &config, &tools, &marquee, &output, options.width, None, &mut placed, Some(&ground));
+        render_bar(&mut surf, &mut painter, &theme, &model, &config, &tools, &marquee, &output, options.width, None, &mut placed, Some(&ground), true);
         if let Some(bar) = surf.canvas() {
             let y = if theme.on_top { 0 } else { (h as f32 - theme.surface_height() * scale) as i32 };
             picture.draw_pixmap(0, y, bar.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
@@ -432,7 +432,7 @@ pub fn run(config_path: &Path, options: Options) -> anyhow::Result<()> {
             // The bar alone stands on the screen's picture squeezed to its size: measured as such
             let ground = ground_of(&theme, &sky((options.width * scale).ceil() as u32, (theme.surface_height() * scale).ceil() as u32, &config), scale);
             // Twice: the second time, everything has settled in (and the item's place is known)
-            render_bar(&mut surf, &mut painter, &theme, &model, &config, &tools, &marquee, &output, options.width, Some(&crate::bar::Arranging { carry: None, ..arrange.clone() }), &mut placed, Some(&ground));
+            render_bar(&mut surf, &mut painter, &theme, &model, &config, &tools, &marquee, &output, options.width, Some(&crate::bar::Arranging { carry: None, ..arrange.clone() }), &mut placed, Some(&ground), true);
             std::thread::sleep(Duration::from_millis(500));
             let arrange = crate::bar::Arranging {
                 carry: arrange.carry.map(|mut c| {
@@ -442,7 +442,7 @@ pub fn run(config_path: &Path, options: Options) -> anyhow::Result<()> {
                 }),
                 ..arrange
             };
-            render_bar(&mut surf, &mut painter, &theme, &model, &config, &tools, &marquee, &output, options.width, Some(&arrange), &mut placed, Some(&ground));
+            render_bar(&mut surf, &mut painter, &theme, &model, &config, &tools, &marquee, &output, options.width, Some(&arrange), &mut placed, Some(&ground), true);
             let bar = surf.canvas().ok_or_else(|| anyhow::anyhow!("nothing drawn"))?;
             let mut picture = sky(bar.width(), bar.height(), &config);
             picture.draw_pixmap(0, 0, bar.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);

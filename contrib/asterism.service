@@ -1,11 +1,12 @@
 [Unit]
-Description=ETEA top bar
-Documentation=https://github.com/SDcold/etea-shell
+Description=Asterism desktop shell
+Documentation=https://github.com/sanjay-np/asterism
 PartOf=graphical-session.target
 After=graphical-session.target
 Requisite=graphical-session.target
 
 [Service]
+# Installed by hand; the package's copy runs /usr/bin/asterism
 ExecStart=%h/.local/bin/asterism
 Restart=on-failure
 RestartSec=2

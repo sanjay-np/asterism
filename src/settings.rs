@@ -652,10 +652,11 @@ pub fn rows(page: usize, c: &Config, model: &Model, pick: &Pick) -> Vec<Row> {
             let dates: Vec<(String, &str)> = ["%A, %B %-d", "%a %-d %b", "%d/%m/%Y"].iter().map(|f| (today.format(f).to_string(), *f)).collect();
             let mut date_options: Vec<(&str, &str)> = dates.iter().map(|(l, f)| (l.as_str(), *f)).collect();
             date_options.push(("None", ""));
-            vec![
+            let rows = vec![
                 section("Layout", ""),
                 row(&["style"], "Style", "A slim line, a frame round the screen, floating, islands, or bare", choice(&[("Line", "line"), ("Frame", "frame"), ("Floating", "floating"), ("Islands", "islands"), ("Bare", "transparent")], &lower(&format!("{:?}", c.style)))),
                 row(&["position"], "Edge", "Where the bar sits", choice(&[("Top", "top"), ("Bottom", "bottom")], &lower(&format!("{:?}", c.position)))),
+                row(&["autohide"], "Hide it", "Out of sight, its room left to windows, until the pointer touches its edge of the screen", Control::Switch(c.autohide)),
                 row(&["size"], "Size", "How tall the bar is, and its text", choice(&[("Compact", "compact"), ("Normal", "normal"), ("Large", "large")], &lower(&format!("{:?}", c.size)))),
                 row(&["icons"], "Icon set", "Thin outlines, rounded, or filled", choice(&[("Outline", "outline"), ("Material", "material"), ("Phosphor", "phosphor")], &c.icons)),
                 row(&["page_style"], "Workspaces", "Dots (busy ones joined by a line), numbers, or kanji (一 二 三)", choice(&[("Dots", "dots"), ("Numbers", "numbers"), ("Kanji", "kanji")], &lower(&format!("{:?}", c.page_style)))),
@@ -687,7 +688,9 @@ pub fn rows(page: usize, c: &Config, model: &Model, pick: &Pick) -> Vec<Row> {
                 row(&["day", "corner"], "Day panel", "The top-left corner: calendar, timers, to-do, notes (clicking the clock opens it too)", Control::Switch(c.day.corner)),
                 section("Day panel", ""),
                 row(&["day", "folder"], "To-do and notes folder", "Where todo.md and notes.md are kept", Control::Text(c.day.folder.clone(), "~/Documents/Asterism".into())),
-            ]
+            ];
+            // The frame's edge stays: hiding does nothing there
+            rows.into_iter().filter(|r| !(c.style == crate::config::BarStyle::Frame && r.keys == ["autohide"])).collect()
         }
         2 => {
             let w = &c.wallpaper;
@@ -1370,6 +1373,10 @@ mod tests {
         assert!(!labels(&rows(3, &c, &model, &pick)).contains(&"Folder".to_string()));
         c.widgets.show.push("photos".into());
         assert!(labels(&rows(3, &c, &model, &pick)).contains(&"Folder".to_string()));
+        // The bar hides, unless it's the frame's edge
+        assert!(labels(&rows(1, &c, &model, &pick)).contains(&"Hide it".to_string()));
+        c.style = crate::config::BarStyle::Frame;
+        assert!(!labels(&rows(1, &c, &model, &pick)).contains(&"Hide it".to_string()));
     }
 
     #[test]

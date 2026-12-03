@@ -1,9 +1,10 @@
 //! The dock as the shell runs it (`crate::dock` decides what's on it and draws it): a Top layer
 //! on one edge of the working output (the foot unless `[dock] position` says otherwise), as
 //! long as its apps, that takes no room from windows unless it's always out. In out of sight,
-//! only a 2-pixel strip along the screen's edge by it takes the pointer; touching it brings
-//! the dock out, and it goes in again a moment after the pointer leaves (not while an app is
-//! being carried or its menu is open). A left press on an app waits: let
+//! an invisible 2-pixel strip the whole length of that edge (`Sensor`, a 1-pixel buffer
+//! stretched by the viewporter, so it costs nothing) takes the pointer; touching it anywhere
+//! brings the dock out, and it goes in again a moment after the pointer leaves (not while an
+//! app is being carried or its menu is open). A left press on an app waits: let
 //! go and it's a click, move and the app is carried along the row (pinned apps change places,
 //! an open one dropped among them is pinned, a pinned one lifted off is unpinned).
 
@@ -28,7 +29,22 @@ pub(super) struct DockState {
     pub edge: Option<dock::Edge>,
     /// When the apps' desktop files were last read.
     pub apps_at: Option<Instant>,
+    /// The strip along the edge that brings it out, while it hides.
+    pub sensor: Option<Sensor>,
+    /// The pointer is on that strip.
+    pub on_sensor: bool,
 }
+
+/// The strip along the dock's edge of the screen. It's above the dock (made after it), so the
+/// pointer on the screen's last rows is on the strip even while the dock is out: both count as
+/// being on the dock.
+pub(super) struct Sensor {
+    pub surf: Surf,
+    pub layer: LayerSurface,
+}
+
+/// How far around the card the pointer may stray while it's out before that counts as leaving.
+const SLACK: f32 = 24.0;
 
 /// How long it stays after `msg dock` brings it up untouched (after the pointer leaves, it's
 /// `[dock] hide_delay`).
@@ -68,11 +84,13 @@ impl App {
             if open {
                 self.close_panel(PanelKind::Dock);
             }
+            self.dock.sensor = None;
             return;
         }
         // Moved to another edge: a new surface, anchored there
         if open && self.dock.edge != Some(self.dock_geometry().edge) {
             self.close_panel(PanelKind::Dock);
+            self.dock.sensor = None;
             return self.sync_dock();
         }
         if open {
@@ -91,6 +109,7 @@ impl App {
             } else if self.dock.shown && !self.dock_busy() {
                 self.dock_hide_later(self.hide_after());
             }
+            self.sync_dock_sensor();
             return self.dock_region();
         }
         let Some(output) = self.working_output() else { return };
@@ -107,6 +126,46 @@ impl App {
             dock::Edge::Right => Anchor::RIGHT,
         };
         self.open_panel_on(Some(output), PanelKind::Dock, Layer::Top, anchor, size, (0, 0, 0, 0), KeyboardInteractivity::None, zone);
+        self.sync_dock_sensor();
+    }
+
+    /// The strip is there while the dock hides, on the dock's output and edge.
+    fn sync_dock_sensor(&mut self) {
+        let wanted = self.config.dock.autohide && self.panel_index(PanelKind::Dock).is_some();
+        if !wanted {
+            self.dock.sensor = None;
+            self.dock.on_sensor = false;
+            return;
+        }
+        if self.dock.sensor.is_some() {
+            return;
+        }
+        let Some(output) = self.dock.output.clone() else { return };
+        let wl = self.compositor.create_surface(&self.qh);
+        let surf = self.new_surf(wl.clone());
+        let layer = self.layer_shell.create_layer_surface(&self.qh, wl, Layer::Top, Some("asterism-dock-edge"), Some(&output));
+        let (anchor, size) = match self.dock_geometry().edge {
+            dock::Edge::Bottom => (Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT, (0, 2)),
+            dock::Edge::Top => (Anchor::TOP | Anchor::LEFT | Anchor::RIGHT, (0, 2)),
+            dock::Edge::Left => (Anchor::LEFT | Anchor::TOP | Anchor::BOTTOM, (2, 0)),
+            dock::Edge::Right => (Anchor::RIGHT | Anchor::TOP | Anchor::BOTTOM, (2, 0)),
+        };
+        layer.set_anchor(anchor);
+        layer.set_size(size.0, size.1);
+        // Like the dock: inside a bar on the same edge, where the dock comes out from
+        layer.set_exclusive_zone(0);
+        layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        layer.commit();
+        self.dock.sensor = Some(Sensor { surf, layer });
+    }
+
+    /// The strip's size from the compositor: an invisible pixel stretched over it.
+    pub(super) fn dock_sensor_configured(&mut self, w: u32, h: u32) {
+        let Some(sensor) = self.dock.sensor.as_mut() else { return };
+        sensor.surf.w = w.max(1) as f32;
+        sensor.surf.h = h.max(1) as f32;
+        sensor.surf.configured = true;
+        desk::present_fill(&mut sensor.surf, crate::theme::Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }, &mut self.pool);
     }
 
     /// The desktop files again, now and then (apps get installed): on the services thread.
@@ -132,13 +191,23 @@ impl App {
         let (w, h) = (self.panels[index].surf.w, self.panels[index].surf.h);
         let (x0, card_w, _) = dock::layout(&dock::slots(&self.dock_items(), &self.config.dock, None), &g, g.along(w, h));
         let thick = g.thick();
+        // Out: the card and a little round it (the pointer drifting just off the card while
+        // going along it shouldn't send it in); in: the strip by the edge (the sensor's too)
         let (a, c, la, lc) = if self.dock.shown {
-            let top = g.room - g.lift();
-            (x0, top, card_w, thick - top)
+            let top = (g.room - g.lift() - SLACK).max(0.0);
+            let a = (x0 - SLACK).max(0.0);
+            (a, top, (x0 + card_w + SLACK).min(g.along(w, h)) - a, thick - top)
         } else {
             (x0, thick - 2.0, card_w, 2.0)
         };
         self.panel_input(index, &[g.frame().rect(a, c, la, lc)]);
+        // At once, not with the next frame: it may be a while coming (or never, if nothing
+        // changes on the dock), and until then the old region would still say in or out
+        if self.panels[index].surf.configured
+            && let Some(wl) = &self.panels[index].surf.wl
+        {
+            wl.commit();
+        }
     }
 
     pub(super) fn dock_pieces(&mut self, index: usize, w: f32, h: f32) -> Vec<Piece> {
@@ -222,7 +291,7 @@ impl App {
     }
 
     fn dock_busy(&self) -> bool {
-        self.dock.inside || self.dock.carry.is_some() || self.dock.press.is_some() || self.desk_menu.as_ref().is_some_and(|m| m.widget.as_deref().is_some_and(|w| w.starts_with("dock:")))
+        self.dock.inside || self.dock.on_sensor || self.dock.carry.is_some() || self.dock.press.is_some() || self.desk_menu.as_ref().is_some_and(|m| m.widget.as_deref().is_some_and(|w| w.starts_with("dock:")))
     }
 
     /// `msg dock [show|hide]`, else up or down.
@@ -244,8 +313,32 @@ impl App {
     /// The dock's own part of the pointer: coming up and going down, presses that may become
     /// carries. True when the event is used up here; else the usual hover and clicks follow.
     pub(super) fn dock_pointer(&mut self, event: &PointerEvent) -> bool {
-        let Some(index) = self.panels.iter().position(|p| p.kind == PanelKind::Dock && p.surf.is(&event.surface)) else { return false };
+        if self.dock.sensor.as_ref().is_some_and(|s| s.surf.is(&event.surface)) {
+            log::trace!("dock edge: {:?}", event.kind);
+            match event.kind {
+                PointerEventKind::Enter { .. } => {
+                    self.dock.on_sensor = true;
+                    self.dock.hide_gen += 1;
+                    self.dock_show(true);
+                }
+                PointerEventKind::Leave { .. } => {
+                    self.dock.on_sensor = false;
+                    if !self.dock_busy() {
+                        self.dock_hide_later(self.hide_after());
+                    }
+                }
+                _ => {}
+            }
+            return true;
+        }
+        let Some(index) = self.panels.iter().position(|p| p.kind == PanelKind::Dock && p.surf.is(&event.surface)) else {
+            self.dock_pointer_elsewhere(event);
+            return false;
+        };
         let (x, y) = (event.position.0 as f32, event.position.1 as f32);
+        if !matches!(event.kind, PointerEventKind::Motion { .. }) {
+            log::trace!("dock: {:?} at {x}, {y}", event.kind);
+        }
         match event.kind {
             PointerEventKind::Enter { .. } => {
                 self.dock.inside = true;
@@ -316,6 +409,31 @@ impl App {
         }
     }
 
+    /// The pointer on another surface of ours says it's not on the dock: a leave that never
+    /// came (or a press whose release never did) can't keep the dock out for good.
+    fn dock_pointer_elsewhere(&mut self, event: &PointerEvent) {
+        match event.kind {
+            PointerEventKind::Enter { .. } if self.dock.inside || self.dock.on_sensor => {
+                log::debug!("dock: the pointer is elsewhere");
+                self.dock.inside = false;
+                self.dock.on_sensor = false;
+                if self.dock.shown && !self.dock_busy() {
+                    self.dock_hide_later(self.hide_after());
+                }
+            }
+            PointerEventKind::Press { .. } if self.dock.press.is_some() || self.dock.carry.is_some() => {
+                self.dock.press = None;
+                if self.dock.carry.take().is_some() {
+                    self.redraw_dock();
+                }
+                if self.dock.shown && !self.dock_busy() {
+                    self.dock_hide_later(self.hide_after());
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// An app let go of: its new place among the pinned, or off them.
     fn dock_drop(&mut self, key: &str, carry: Carry) {
         self.redraw_dock();
@@ -369,7 +487,7 @@ impl App {
         let (cx, cy) = (piece.x + piece.w / 2.0, piece.y + piece.h / 2.0);
         // The surface sits in the middle of its edge, in the room the bar leaves
         let (ow, oh) = self.bars.iter().find(|b| b.output == output).map_or((surf.w, surf.h), |b| (b.output_width.max(b.surf.w), b.output_height));
-        let reserve = self.theme.reserve();
+        let reserve = self.bar_zone();
         let (above, below) = if self.theme.on_top { (reserve, 0.0) } else { (0.0, reserve) };
         let middle = above + ((oh - above - below - surf.h) / 2.0).round();
         let menu_w = crate::popups::DESKTOP_WIDTH;

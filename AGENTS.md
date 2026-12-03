@@ -183,7 +183,17 @@ empty id screenshots whatever is focused (it happened once and caught one of the
 windows; the file was deleted). Move or delete such screenshots from ~/Pictures/Screenshots
 afterwards (they're named by the time; check the newest is yours).
 
-Things a script can't do (real clicks, key presses, grabs) must be listed for the user to try.
+**A pretend pointer in nested niri** (`examples/pointer.rs`, wlr-virtual-pointer): `WAYLAND_DISPLAY=wayland-2
+target/release/examples/pointer flip move X Y wait MS glide X Y MS click rclick press release`.
+Run it only against the nested niri (it moves the pointer of whatever display it's given). Its
+winit output is flipped vertically (`niri msg outputs`, Transform), hence `flip`; with it the
+last row is y = height − 2 (1146 on a 1148-high output). Keep one sequence in **one run**: each
+run is a new pointer device, and niri moves focus about when the last one goes. While the
+nested window is off screen, niri hands input to clients about once a second, in batches, so
+the shell's log shows the order of events, not their timing. Key presses and grabs still need
+the user.
+
+Things a script can't do (key presses, grabs, how it feels) must be listed for the user to try.
 
 **README screenshots** (`screenshots/readme/`, all 29 remade 2026-11-24, with dock.png,
 privacy.png, pet-panda/tiger/lion.png new; the README is public, so nothing of the user's may
@@ -301,7 +311,10 @@ main.rs ── CLI: run | msg … | --snapshot …
    │               what it covers (`pet::tighten`); idle watch, drag, sounds; props (bowl, ball, yarn, bed) on Top
    │     peek.rs    the workspace card under a hovered page dot
    │     dock.rs    the dock's surface: Top layer on its edge (PanelKind::Dock), out/in
-│               by an edge strip input region, press → click or carry, its menu via the desk menu
+│               by a `Sensor` (a 2-px Top layer the whole length of its edge, a 1-px clear buffer
+│               stretched), press → click or carry, its menu via the desk menu
+   │     autohide.rs the bar out of sight (`autohide`): `revealed` per bar, a 2-px strip input
+   │               region while in, zone 0 (`bar_zone`), panels off its place (`bar_overlap`)
 │     desk.rs    desktop widgets: per output a `Desk` of small `Part`s, one Layer::Bottom
    │               surface per widget placed by margins (laid out on the whole output, then each
    │               group of pieces shifted into its part); arranging: a 1-pixel dim stretched by
@@ -582,8 +595,8 @@ settings regrouped, the day button, a second optimization round, the bar's arran
 privacy pill, the bare bar's ink, the kanji dot below, workspaces shown on niri, the
 wallpaper picker reworked, wallpaper folders, sharper moving wallpapers, the logo; newest first)
 
-**State of the tree**: the user's commits up to 5cae076 hold everything up to the logo. After
-it, uncommitted: the power round (2026-11-25, installed). Before that, the user's commits up to 9bf9d80 hold everything up to the bar's
+**State of the tree**: the user's commits up to 0bd3e35 hold everything up to the power round.
+After it, uncommitted: the bar's autohide and the dock's reveal fixed, the AUR package (2026-12-03). Before that, the user's commits up to 9bf9d80 hold everything up to the bar's
 arrangement (2026-11-24). After it, uncommitted (all 2026-11-24, installed on the user's
 machine): the privacy pill, the bare bar's ink (per item), the kanji dot below, workspaces
 shown on niri, the wallpaper picker reworked, wallpaper folders, sharper moving wallpapers.
@@ -591,6 +604,68 @@ README brought up to date with all of them the same day, every screenshot remade
 trimmed at the user's request (993 → 588 lines): it now says what each feature does and how to
 reach it, and leaves how things work inside, every option and the code map to this file and
 config.example.toml. Keep new README text to that level.
+
+### The AUR package (2026-12-03, the user: "make it installable via paru or yay")
+
+`packaging/aur/asterism-git/` (PKGBUILD + .SRCINFO): builds the GitHub repo's `main` (so it
+gets only what's pushed), Arch's Rust guidelines (`cargo fetch --locked`, `--frozen` build and
+`check`). Installs `/usr/bin/asterism`, `contrib/asterism-settings.desktop` + the mark in
+hicolor, the user unit at `/usr/lib/systemd/user/asterism.service` (ExecStart rewritten to
+/usr/bin by `sed`), README and config.example.toml under /usr/share/doc/asterism, and every
+bundled licence (GPL, OFL ×2, Apache ×2, MIT, Unicode-3.0). depends: libxkbcommon, curl (weather,
+lyrics, covers), glibc, gcc-libs; every spawned tool an optdepend. `contrib/asterism.service` no
+longer says "ETEA top bar". After changing the PKGBUILD: `makepkg --printsrcinfo > .SRCINFO`.
+Publishing is the user's (their AUR account): the AUR repo `ssh://aur@aur.archlinux.org/asterism-git.git`
+takes only PKGBUILD and .SRCINFO. Verified: `makepkg -f` in scratch from 0bd3e35, check() 125
+passed, the package's files and unit, its binary runs; not installed on the user's machine
+(their niri starts ~/.local/bin/asterism). The names asterism, asterism-git, asterism-bin were free.
+
+### The bar hides; the dock's hiding fixed (2026-12-03, the user: "add a setting to make the bar
+auto hide, also the dock auto hide is not working correctly"; the dock: won't come up, hides
+while in use, won't go away; the bar: also out on a keybind)
+
+- **Dock, found**: in, only a 2-px strip as long as the card (~250 of 1920 px, centred) took the
+  pointer, so touching the edge anywhere else did nothing. The other two symptoms didn't
+  reproduce in nested niri (driven with the new pretend pointer: edge → up, onto an icon, away,
+  click, the right-click menu closed beside it or on another icon); fixed what could cause them:
+  input-region changes waited for the next drawn frame (now committed at once, `dock_region`),
+  the region while out was the card's exact edges (now `SLACK` 24 px round it), and a missed
+  leave or release kept `inside`/`press`/`carry` set for good (now an enter or press on any
+  other surface of ours clears them: `dock_pointer_elsewhere`).
+- **Dock's reveal**: `Sensor` (`app/dock.rs`): a Top layer `asterism-dock-edge`, anchored to the
+  dock's edge and both ends, 2 px, zone 0 (inside a bar on that edge, like the dock), a 1-px clear
+  buffer by `present_fill`. Made after the dock, so it's above it: the last rows count as the
+  dock (`on_sensor` in `dock_busy`). Only while `autohide`; dropped with the dock.
+- **Bar** (`app/autohide.rs`): top-level `autohide` (false). `BarSurface { out, inside, hide_gen,
+  revealed }`; `bar_wants_out` = not hiding, or out (pointer came, `msg`), or inside, or its menu
+  open, or arranging; `sync_bar_reveal` (start of every `flush`) applies it: the input region
+  (the bar, or a 2-px strip on the screen's edge) with its own commit, and a redraw.
+  `render_bar(…, out)` slides the bar off its edge with `bar.out` (`t.normal`) and draws nothing
+  once in. Enter on a bar → out; leave → in 500 ms later; enter on any other surface clears
+  `inside` (`bar_pointer`); a closed menu → in after the same wait (`bar_menu_closed`). `msg bar
+  show|hide|toggle` (`Request::Bar`): out for 3 s unless the pointer comes. Not with `frame`
+  (`bar_hides`; the Settings row is left out there).
+- Zone 0 while hiding (`bar_zone`, in `place_layer`, reapplied on reload). Panels that sat off
+  the bar by its zone (exclusive 0, anchored on its edge: control centre, day panel, dashboard,
+  toasts, song card, OSD) get `bar_overlap()` added to that margin in `open_panel_on`, the peek
+  card too, so they stay where they were and clear of the bar when it comes out; the dock (to the
+  screen's edge) and its menu (`bar_zone`) don't.
+- A bare bar (`transparent`) that hides gets the `line` strip and no light/dark ink by the
+  wallpaper (`backed` in `render_bar`): it comes out over windows.
+- Settings → Bar → Layout → "Hide it". config.example.toml, README (the bar, the dock, config
+  table, commands).
+- `examples/pointer.rs` (see Verifying changes). Trace logs `dock edge:`/`dock:` for the dock's
+  enters and leaves.
+
+Verified: 125 tests (`ipc` bar show/toggle, settings: the row is left out with frame); Settings
+snapshot; nested niri with the user's config + `autohide = true`: the window 1080 → 1116 tall
+(the bar's room given), the top edge brings the bar out (a strip over the window), away → in
+after 500 ms, `msg bar show/toggle`, a live edit off → out and 1080, on → 1116; `msg menu
+calendar` brought it out and it went in after; the control centre's card below the bar's place;
+the dock from the far left and far right of the edge, staying up along the edge and on an icon,
+going down 450 ms after leaving the slack. **Not verified (needs the user)**: both on their real
+screen with real hands (speed of the reveal, the slack's feel, the dock's earlier "hides while I
+use it" / "won't go away"), the bar's slide by eye, the bar on HDMI, a bottom bar.
 
 ### Power: dim, screens off, sleep, the lid and the power button (2026-11-25, the user: "setup
 the power option, like when the screen will be dim, when the screen will be off and when it will
@@ -1862,13 +1937,17 @@ Not yet seen by the user live: everything in the new look — ask for their impr
 - The day panel's notes are typed at the end only (no cursor to move, no selection); for real
   editing open notes.md. Tasks can't be reordered or edited in place (remove and add, or edit
   todo.md).
-- The dock is on one output, revealed from a strip as long as its card (not the whole edge); on
+- The dock is on one output, revealed from anywhere along its edge; on
   the bar's edge it sits inside the bar and comes out from the bar's inner edge; its
   trash count is the home trash only; "recent files" was not done.
 - Copying text off the screen needs slurp, grim and tesseract (not installed on the user's
   machine); it reads with tesseract's default language.
 
 ## Next progress (immediate)
+
+0. The user to try the bar's autohide (Settings → Bar → Hide it) and the dock again: touch the
+   edges anywhere, use the dock's menus and clicks, and say whether the dock still hides while
+   in use or stays up; a niri bind for `asterism msg bar toggle` if they want one (not added).
 
 0. The user to try the power round: Settings → Power (set short times to see the dim, the
    screens off, and moving the pointer bringing them back), unplug to switch sets, a lid choice
@@ -1938,8 +2017,8 @@ Wallpaper follow-ups (small, any time): per-output pictures, WebP.
 
 ## Future plan (later rounds, roughly in order)
 
-4. **i18n** (French and English, like ETEA); **packaging** (AUR PKGBUILD, desktop/session
-    files, a .desktop entry for the settings window).
+4. **i18n** (French and English, like ETEA); a stable AUR package (`asterism`, from tagged
+    releases) beside `asterism-git`, once the user tags one.
 
 When starting any of these: write the plan in a short message to the user first, keep the
 pure-Rust constraint, add snapshot support for anything visual (`--panel`/`--menu`), add tests

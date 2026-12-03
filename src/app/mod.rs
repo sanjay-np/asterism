@@ -85,6 +85,7 @@ mod key {
 pub const POPUP_MARGIN: f32 = 14.0;
 
 mod arrange;
+mod autohide;
 mod backdrop;
 mod blur;
 mod clipboard;
@@ -300,6 +301,14 @@ struct BarSurface {
     output_width: f32,
     /// Where its items were last drawn: what a carried item is dropped by.
     placed: bar::Placed,
+    /// With `autohide`: wanted out (the pointer came, or `msg bar show`) …
+    out: bool,
+    /// … the pointer is on it …
+    inside: bool,
+    /// … only the newest wait to go in counts …
+    hide_gen: u64,
+    /// … and whether it's out as last set (its pointer strip and its drawing follow this).
+    revealed: bool,
 }
 
 /// Which surface a slider is being dragged on.
@@ -638,7 +647,7 @@ impl App {
         let edge = if t.on_top { Anchor::TOP } else { Anchor::BOTTOM };
         layer.set_anchor(edge | Anchor::LEFT | Anchor::RIGHT);
         layer.set_size(0, t.surface_height() as u32);
-        layer.set_exclusive_zone(t.reserve() as i32);
+        layer.set_exclusive_zone(self.bar_zone() as i32);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
     }
 
@@ -657,15 +666,22 @@ impl App {
         log::info!("bar on {name}");
         let output_height = info.logical_size.map_or(1080.0, |(_, h)| h as f32);
         let output_width = info.logical_size.map_or(0.0, |(w, _)| w as f32);
-        self.bars.push(BarSurface { surf, layer, output, output_name: name, output_height, output_width, placed: Default::default() });
+        let revealed = !self.bar_hides();
+        self.bars.push(BarSurface { surf, layer, output, output_name: name, output_height, output_width, placed: Default::default(), out: false, inside: false, hide_gen: 0, revealed });
     }
 
     fn set_input_region(&self, bar: &BarSurface) {
-        // Only the bar's own strip takes the pointer: the halos' room below lets clicks through
+        // Only the bar's own strip takes the pointer: the halos' room below lets clicks through.
+        // Out of sight, only a thin strip along the screen's edge, to bring it out.
         let t = &self.theme;
         if let Ok(region) = Region::new(&self.compositor) {
-            let top = if t.on_top { 0 } else { t.glow_room as i32 };
-            region.add(0, top, bar.surf.w as i32, t.reserve() as i32);
+            if bar.revealed {
+                let top = if t.on_top { 0 } else { t.glow_room as i32 };
+                region.add(0, top, bar.surf.w as i32, t.reserve() as i32);
+            } else {
+                let top = if t.on_top { 0 } else { bar.surf.h as i32 - 2 };
+                region.add(0, top, bar.surf.w as i32, 2);
+            }
             if let Some(wl) = &bar.surf.wl {
                 wl.set_input_region(Some(region.wl_region()));
             }
@@ -931,6 +947,7 @@ impl App {
                 bar.layer.set_keyboard_interactivity(KeyboardInteractivity::None);
                 bar.layer.commit();
             }
+            self.bar_menu_closed(parent);
         }
     }
 
@@ -1466,6 +1483,8 @@ impl App {
     // ---------------------------------------------------------------- drawing
 
     pub fn flush(&mut self) {
+        // A menu opened or closed, arranging began or ended: the bar out or in for it
+        self.sync_bar_reveal();
         let now = Instant::now();
         let elapsed = now.duration_since(self.marquee_at).as_secs_f32();
         self.marquee_at = now;
@@ -1525,7 +1544,7 @@ impl App {
         let width = if bar.output_width > 0.0 { bar.output_width } else { bar.surf.w };
         // The carried item shows only on the bar it's carried on
         let arrange = bar::Arranging { mode: bar_arrange.mode, carry: bar_carry.as_ref().filter(|c| c.bar == index).map(|c| c.carry.clone()) };
-        let damage = render_bar(&mut bar.surf, painter, theme, model, config, tools, marquee, &bar.output_name, width, Some(&arrange), &mut bar.placed, ground);
+        let damage = render_bar(&mut bar.surf, painter, theme, model, config, tools, marquee, &bar.output_name, width, Some(&arrange), &mut bar.placed, ground, bar.revealed);
         let drawn = start.elapsed();
         if let Some(damage) = damage {
             present(&mut bar.surf, damage, pool, qh);
@@ -1618,6 +1637,16 @@ impl App {
     }
 
     fn pointer_event(&mut self, event: &PointerEvent) {
+        // Coming onto a bar brings it out (with `autohide`); onto anything else, it's on no bar
+        match event.kind {
+            PointerEventKind::Enter { .. } => self.bar_pointer(self.bars.iter().position(|b| b.surf.is(&event.surface)), true),
+            PointerEventKind::Leave { .. } => {
+                if let Some(index) = self.bars.iter().position(|b| b.surf.is(&event.surface)) {
+                    self.bar_pointer(Some(index), false);
+                }
+            }
+            _ => {}
+        }
         if let Some(index) = self.pets.iter().position(|p| p.surf.is(&event.surface)) {
             return self.pet_pointer_event(index, event);
         }
@@ -1863,7 +1892,7 @@ enum Which {
 /// The bar for one output, drawn into a new canvas.
 /// Returns the part of the canvas that changed, or nothing if nothing did.
 #[allow(clippy::too_many_arguments)]
-pub fn render_bar(surf: &mut Surf, painter: &mut Painter, t: &Theme, model: &Model, config: &Config, tools: &[Tool], marquee: &HashMap<String, f32>, output: &str, output_width: f32, arrange: Option<&bar::Arranging>, placed: &mut bar::Placed, ground: Option<&crate::theme::Ground>) -> Option<Damage> {
+pub fn render_bar(surf: &mut Surf, painter: &mut Painter, t: &Theme, model: &Model, config: &Config, tools: &[Tool], marquee: &HashMap<String, f32>, output: &str, output_width: f32, arrange: Option<&bar::Arranging>, placed: &mut bar::Placed, ground: Option<&crate::theme::Ground>, out: bool) -> Option<Damage> {
     surf.dirty = false;
     surf.anim.begin();
     let (now, width, hovered_key) = (chrono::Local::now(), surf.w, surf.hovered.clone());
@@ -1872,6 +1901,9 @@ pub fn render_bar(surf: &mut Surf, painter: &mut Painter, t: &Theme, model: &Mod
     };
     let Layout { mut pieces, regions, placed: now_placed } = build(t, &mut painter.text, &mut surf.anim);
     *placed = now_placed;
+    // A bare bar that hides comes out over windows, not the wallpaper: it stands on a strip then
+    let backed = config.autohide && t.style == BarStyle::Transparent;
+    let ground = if backed { None } else { ground };
     // A bare bar stands on the wallpaper, which may be light in places and dark in others (a
     // moon in the middle of a night sky): each item takes the ink that reads on what's under it
     let offset = ((output_width - surf.w) / 2.0).max(0.0);
@@ -1900,7 +1932,7 @@ pub fn render_bar(surf: &mut Surf, painter: &mut Painter, t: &Theme, model: &Mod
         piece.prims.push(Prim::Rect { x: 0.0, y: 0.0, w, h, radius, color: t.surface });
         piece
     };
-    match t.style {
+    match if backed { BarStyle::Line } else { t.style } {
         BarStyle::Line => {
             // A solid strip with a hairline along its inner edge
             let (y, h) = (t.line(), t.bar_height);
@@ -1970,9 +2002,16 @@ pub fn render_bar(surf: &mut Surf, painter: &mut Painter, t: &Theme, model: &Mod
         inks.push(lit);
     }
 
-    // The bar settles in when it starts
+    // The bar settles in when it starts, and slides off its edge when it hides
     let seen = surf.anim.value_from("bar.seen", 0.0, 1.0, t.normal * 1.5, Ease::OutCubic);
-    let lift_y = (1.0 - seen) * if t.on_top { -8.0 } else { 8.0 };
+    let shown = surf.anim.value("bar.out", if out { 1.0 } else { 0.0 }, t.normal, Ease::OutCubic);
+    let away = (1.0 - shown) * t.surface_height();
+    let lift_y = (1.0 - seen) * if t.on_top { -8.0 } else { 8.0 } + if t.on_top { -away } else { away };
+    let seen = seen * shown;
+    if !out && shown < 0.02 {
+        all.clear();
+        inks.clear();
+    }
     let scale = surf.scale();
     let hovered = surf.hovered.clone();
     let pressed = surf.pressed.clone();
@@ -2400,6 +2439,10 @@ impl LayerShellHandler for App {
         self.backdrops.retain(|b| &b.layer != layer);
         self.veils.retain(|v| &v.layer != layer);
         self.edges.retain(|e| &e.layer != layer);
+        if self.dock.sensor.as_ref().is_some_and(|s| &s.layer == layer) {
+            self.dock.sensor = None;
+            self.dock.on_sensor = false;
+        }
         for desk in &mut self.desks {
             desk.parts.retain(|p| &p.layer != layer);
             if desk.dim.as_ref().is_some_and(|d| &d.layer == layer) {
@@ -2427,6 +2470,10 @@ impl LayerShellHandler for App {
         if let Some(index) = self.veils.iter().position(|v| &v.layer == layer) {
             let (w, h) = configure.new_size;
             return self.veil_configured(index, w, h);
+        }
+        if self.dock.sensor.as_ref().is_some_and(|s| &s.layer == layer) {
+            let (w, h) = configure.new_size;
+            return self.dock_sensor_configured(w, h);
         }
         if self.peek.as_ref().is_some_and(|p| &p.layer == layer) {
             return self.peek_configured();

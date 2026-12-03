@@ -93,6 +93,13 @@ impl App {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn open_panel_on(&mut self, output: Option<wl_output::WlOutput>, kind: PanelKind, layer: Layer, anchor: Anchor, size: (u32, u32), margin: (i32, i32, i32, i32), keyboard: KeyboardInteractivity, exclusive: i32) {
         let Some(output) = output.or_else(|| self.working_output()) else { return };
+        // Off a bar that hides, as if it kept its room (the dock goes to the screen's edge)
+        let mut margin = margin;
+        let edge = if self.theme.on_top { Anchor::TOP } else { Anchor::BOTTOM };
+        if exclusive == 0 && kind != PanelKind::Dock && anchor.contains(edge) {
+            let extra = self.bar_overlap() as i32;
+            if self.theme.on_top { margin.0 += extra } else { margin.2 += extra }
+        }
         let wl = self.compositor.create_surface(&self.qh);
         let mut surf = self.new_surf(wl.clone());
         if let Some(bar) = self.bars.iter().find(|b| b.output == output) {
@@ -178,6 +185,10 @@ impl App {
             self.painter.forget_surface(panel.surf.id);
         }
         self.panels.retain(|p| p.kind != kind);
+        if kind == PanelKind::Dock {
+            self.dock.sensor = None;
+            self.dock.on_sensor = false;
+        }
         if kind == PanelKind::Control {
             self.control_state = popups::State::default();
             self.drag = None;
@@ -1131,6 +1142,7 @@ impl App {
             Request::Control(open) => self.toggle_control(open),
             Request::Day(open) => self.toggle_day(open),
             Request::Dock(show) => self.toggle_dock(show),
+            Request::Bar(show) => self.toggle_bar(show),
             Request::ArrangeBar(on) => self.arrange_bar_mode(on),
             Request::Menu(name) => self.menu_from_keys(&name),
             Request::Notifications => self.menu_from_keys("notifications"),

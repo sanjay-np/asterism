@@ -627,6 +627,9 @@ pub struct Config {
     pub tray_tint: bool,
     /// The bar's top-right corner opens the control centre.
     pub hot_corner: bool,
+    /// The bar goes out of sight and leaves its room to windows, and comes back when the
+    /// pointer touches its edge of the screen (not with the `frame` style, whose edge it is).
+    pub autohide: bool,
     /// A card with the cover and the title when the song changes.
     pub song_popup: bool,
     /// Be the polkit authentication agent (asks your password when an app needs it).
@@ -683,6 +686,7 @@ impl Default for Config {
             media_title: MediaTitle::Scroll,
             tray_tint: false,
             hot_corner: true,
+            autohide: false,
             song_popup: true,
             polkit_agent: true,
             glow: 0.0,

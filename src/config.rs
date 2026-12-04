@@ -163,6 +163,9 @@ pub struct NotificationSettings {
     /// Battery level (percent) for a warning, and for an urgent one; 0 turns it off.
     pub battery_low: u32,
     pub battery_critical: u32,
+    /// Level (percent) at which a charging battery counts as full, for a word that it is: below
+    /// 100 for a charge limit; 0 turns it off.
+    pub battery_full: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Default)]
@@ -176,7 +179,7 @@ pub enum AppRule {
 
 impl Default for NotificationSettings {
     fn default() -> Self {
-        Self { daemon: true, timeout: 6, max_popups: 4, apps: HashMap::new(), battery_low: 15, battery_critical: 5 }
+        Self { daemon: true, timeout: 6, max_popups: 4, apps: HashMap::new(), battery_low: 15, battery_critical: 5, battery_full: 100 }
     }
 }
 

@@ -280,7 +280,9 @@ Choose them in Settings → Pets, by picture, or with `[pet] pets = ["cat:ginger
 
 Asterism is the **notification daemon** unless another one is running. Pop-ups show pictures and
 action buttons; the centre (the bell, Mod+N) has *do not disturb* and *clear all*; per-app rules
-can keep an app quiet or drop its notifications.
+can keep an app quiet or drop its notifications. The battery speaks up when it runs low (again,
+urgently, when it's nearly empty) and when it's full on the charger; plugging in or out takes the
+warning away (Settings → Notifications → Battery).
 
 <p align="center"><img src="screenshots/readme/cards.png" alt="Notification pop-ups, the new-song card, a workspace preview and the desktop menu"></p>
 
@@ -491,7 +493,7 @@ seconds, with no restart.
 | *(top level)* | `style`, `size`, `position`, `autohide`, `page_style`, `pages`, `font`, `icons`, `hot_corner`, `outputs`, `song_popup` |
 | `[clock]` · `[layout]` | Clock format; which modules sit left, centre and right |
 | `[commands]` | Commands for settings, lock, suspend, log out, reboot, power off |
-| `[notifications]` · `[notifications.apps]` | Daemon, timeouts, battery warnings; per-app rules |
+| `[notifications]` · `[notifications.apps]` | Daemon, timeouts, battery low/critical/full; per-app rules |
 | `[wallpaper]` | Picture, video or GIF, fit, folder, rotation, transitions, live playback |
 | `[privacy]` | What the privacy pill shows: `microphone`, `camera`, `screen` |
 | `[colors]` | Accent, role overrides, icon and widget tinting, app colour files |

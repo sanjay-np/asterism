@@ -786,9 +786,10 @@ pub fn rows(page: usize, c: &Config, model: &Model, pick: &Pick) -> Vec<Row> {
                 section("Pop-ups", ""),
                 row(&["notifications", "timeout"], "They stay", "Seconds, when the app doesn't say", Control::Stepper { value: c.notifications.timeout as i64, min: 2, max: 30, step: 1, unit: "s" }),
                 row(&["notifications", "max_popups"], "At once", "More wait their turn", Control::Stepper { value: c.notifications.max_popups as i64, min: 1, max: 8, step: 1, unit: "" }),
-                section("Battery warnings", "At these charges; 0 turns one off"),
+                section("Battery", "A word at these charges; 0 turns one off"),
                 row(&["notifications", "battery_low"], "Low at", "", Control::Stepper { value: c.notifications.battery_low as i64, min: 0, max: 50, step: 5, unit: "%" }),
                 row(&["notifications", "battery_critical"], "Critical at", "", Control::Stepper { value: c.notifications.battery_critical as i64, min: 0, max: 20, step: 1, unit: "%" }),
+                row(&["notifications", "battery_full"], "Full at", "Said once when it's charged this far; lower it for a charge limit", Control::Stepper { value: c.notifications.battery_full as i64, min: 0, max: 100, step: 5, unit: "%" }),
             ];
             // Every app that has notified, and every app with a rule
             let mut apps: Vec<String> = c.notifications.apps.keys().cloned().collect();

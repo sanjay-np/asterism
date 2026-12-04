@@ -51,7 +51,7 @@ async fn new_picture(folder: &Path, since: SystemTime, patience: Duration) -> Op
 }
 
 fn note(summary: &str, body: String, picture: &Path) -> crate::model::Note {
-    crate::model::Note { summary: summary.into(), body, icon: picture.display().to_string(), urgency: 0 }
+    crate::model::Note { summary: summary.into(), body, icon: picture.display().to_string(), urgency: 0, ..Default::default() }
 }
 
 async fn screenshot(out: &Out, kind: Capture) {
@@ -127,7 +127,7 @@ async fn screen_text(out: &Out) {
     }
     let words = text.split_whitespace().count();
     let preview: String = text.chars().take(120).collect();
-    out.send(Update::Notify(crate::model::Note { summary: format!("Copied {words} word{}", if words == 1 { "" } else { "s" }), body: preview, icon: "edit-copy".into(), urgency: 0 }));
+    out.send(Update::Notify(crate::model::Note { summary: format!("Copied {words} word{}", if words == 1 { "" } else { "s" }), body: preview, icon: "edit-copy".into(), urgency: 0, ..Default::default() }));
 }
 
 pub async fn run(out: Out, mut commands: UnboundedReceiver<Command>) {
@@ -175,7 +175,7 @@ pub async fn run(out: Out, mut commands: UnboundedReceiver<Command>) {
                     let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
                     let _ = child.kill().await;
                     out.send(Update::Recording(None));
-                    out.send(Update::Notify(crate::model::Note { summary: "Recording saved".into(), body: path.display().to_string(), icon: "video-x-generic".into(), urgency: 0 }));
+                    out.send(Update::Notify(crate::model::Note { summary: "Recording saved".into(), body: path.display().to_string(), icon: "video-x-generic".into(), urgency: 0, ..Default::default() }));
                 }
             }
             _ => {}

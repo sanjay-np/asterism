@@ -467,6 +467,8 @@ pub struct App {
     dock: dock::DockState,
     /// Bluetooth devices already warned about running low (by path).
     bt_warned: HashSet<String>,
+    /// What has been said about the battery (low, critical, full).
+    battery_watch: crate::power::BatteryWatch,
     pet_timer: bool,
     pet_idle: bool,
     pet_idle_watch: Option<smithay_client_toolkit::reexports::protocols::ext::idle_notify::v1::client::ext_idle_notification_v1::ExtIdleNotificationV1>,
@@ -2820,6 +2822,7 @@ pub fn run(config_path: PathBuf) -> anyhow::Result<()> {
         peek_wait: None,
         dock: dock::DockState::default(),
         bt_warned: HashSet::new(),
+        battery_watch: Default::default(),
         pet_timer: false,
         pet_idle: false,
         pet_idle_watch: None,

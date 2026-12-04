@@ -90,7 +90,8 @@ daemon = true             # be the notification daemon when no other one runs
 timeout = 6               # seconds a pop-up stays when the app doesn't say
 max_popups = 4
 battery_low = 15          # percent for a "battery low" warning; 0 turns it off
-battery_critical = 5      # and for an urgent one that stays until you answer
+battery_critical = 5      # and for an urgent one that stays until you answer (or plug in)
+battery_full = 100        # a word when it's charged this far on the charger (lower it for a charge limit); 0 off
 
 # What to do with an app's notifications, by its name (case doesn't matter):
 # "silence" keeps them in the centre without a pop-up, "discard" drops them.

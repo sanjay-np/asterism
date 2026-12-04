@@ -192,7 +192,7 @@ async fn pair(out: &Out, bus: &Connection, path: &str) {
             Err(error) => error.to_string(),
             Ok(_) => String::new(),
         };
-        out.send(Update::Notify(crate::model::Note { summary: format!("Couldn't pair with {name}"), body: why, icon: "bluetooth".into(), urgency: 1 }));
+        out.send(Update::Notify(crate::model::Note { summary: format!("Couldn't pair with {name}"), body: why, icon: "bluetooth".into(), urgency: 1, ..Default::default() }));
         return;
     }
     dbus::set(bus, BLUEZ, path, DEVICE, "Trusted", true.into()).await;

@@ -613,6 +613,9 @@ pub struct Note {
     pub icon: String,
     /// 0 low, 1 normal, 2 critical (stays until answered).
     pub urgency: u8,
+    /// Notes with the same tag replace one another, and can be taken back
+    /// (`Command::Withdraw`); empty, each stands alone.
+    pub tag: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -837,6 +840,8 @@ pub enum Command {
     WallpaperPalette(String),
     /// The shell's own news, through whichever notification daemon runs (often itself).
     Notify(Note),
+    /// Takes back the last note with this tag, if it's still there.
+    Withdraw(&'static str),
     Screenshot(Capture),
     RecordStart { audio: bool },
     RecordStop,

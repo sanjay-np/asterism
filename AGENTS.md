@@ -118,7 +118,7 @@ history (etea-bar) was removed on request; keep the ETEA Shell credit in the REA
 cargo build --release
 ./target/release/asterism                       # run the shell (refuses if one already runs)
 ./target/release/asterism msg help              # drive the running shell
-cargo test --release                            # 125 tests (+3 opt-in, --ignored), see below
+cargo test --release                            # 127 tests (+3 opt-in, --ignored), see below
 ASTERISM_WRITE_LOGO=1 cargo test --release logo # rewrite assets/logo/asterism.svg from src/logo.rs
 ASTERISM_SOUNDS=dir cargo test --release write_samples -- --ignored   # the pet's sounds as WAVs
 cargo test --release pet::tests::frame_cost -- --ignored --nocapture  # what a pet frame costs
@@ -520,7 +520,11 @@ with a test in `ipc::tests`.
   panel must call `Painter::forget_surface` (each panel opening is a new surface id). Thumbnail
   decoding is limited to 3 at a time (semaphore in `services::run`).
 
-### Tests (125, +3 opt-in)
+### Tests (127, +3 opt-in)
+
+Added 2026-12-04 (battery notes): `power` (a low battery is warned of once whatever the level
+was: at start, past both lines, unplugged again while low; "full" said once on the charger, not
+at start, again only after running down, at a charge limit).
 
 Added 2026-11-25 (power): `power` (steps follow the battery and leave out zeroes, the lid takes
 the setting for its case and logind's word for "system", the button is held only for a choice
@@ -595,8 +599,8 @@ settings regrouped, the day button, a second optimization round, the bar's arran
 privacy pill, the bare bar's ink, the kanji dot below, workspaces shown on niri, the
 wallpaper picker reworked, wallpaper folders, sharper moving wallpapers, the logo; newest first)
 
-**State of the tree**: the user's commits up to 0bd3e35 hold everything up to the power round.
-After it, uncommitted: the bar's autohide and the dock's reveal fixed, the AUR package (2026-12-03). Before that, the user's commits up to 9bf9d80 hold everything up to the bar's
+**State of the tree**: the user's commits up to 17e70b0 hold everything up to the bar's
+autohide and the AUR package. After it, uncommitted: the battery notes (2026-12-04). Before that, the user's commits up to 9bf9d80 hold everything up to the bar's
 arrangement (2026-11-24). After it, uncommitted (all 2026-11-24, installed on the user's
 machine): the privacy pill, the bare bar's ink (per item), the kanji dot below, workspaces
 shown on niri, the wallpaper picker reworked, wallpaper folders, sharper moving wallpapers.
@@ -604,6 +608,37 @@ README brought up to date with all of them the same day, every screenshot remade
 trimmed at the user's request (993 → 588 lines): it now says what each feature does and how to
 reach it, and leaves how things work inside, every option and the code map to this file and
 config.example.toml. Keep new README text to that level.
+
+### Battery notes (2026-12-04, the user: "the battery notification doesn't work correctly, when
+there is low battery it doesn't give notification, when battery is full it should also give
+notification")
+
+- **Cause**: the warning fired only when two readings in a row straddled the line (`was > line
+  && now <= line`, and only if the previous reading was present). A battery already low when the
+  shell started, unplugged when low, or lower after a sleep was never warned of.
+- **Now** (`power::BatteryWatch::news(old, now, low, critical, full)` → `BatteryNews`, pure,
+  tested; `App::battery_watch`, used in `notice`): by the level itself, in whole percent (15 %
+  read back as a fraction is 15.000001). Draining (`on_battery && !charging`): critical once,
+  else low once, until plugged in. Plugged in: "Battery full" once when `full` (UPower state 4) or
+  ≥ `[notifications] battery_full` (new, 100; 0 off; lower for a charge limit; this laptop's
+  `charge_control_end_threshold` is 100), not for a battery already full when the shell came,
+  again only after it ran 5 points below the line. A change between plugged and draining takes
+  the last battery note back (`Withdraw`), so a critical warning (stays until answered) goes
+  when you plug in, and "full" when you unplug.
+- **Tags**: `Note.tag` (`&'static str`); notes with one tag replace each other (`replaces_id`),
+  `Command::Withdraw(tag)` → `CloseNotification`. The services thread posts notes one after
+  another in `post_notes` (so a withdraw can't overtake the note replacing it), keeping the id
+  each tag last got from the daemon's reply (any daemon, often ours). Battery notes use
+  "battery", the timer's "timer" (a focus round's note replaces the last).
+- Bluetooth devices are warned of at `battery_low` (was a fixed 15), again after +10.
+- Settings → Notifications → Battery (was "Battery warnings"): "Full at". config.example.toml,
+  README (notifications section, config table).
+
+Verified: 127 tests; nested niri on a private bus with `dbus-monitor` and `battery_low = 80`
+(the real battery at 70 %, draining): "Battery low · 70% · 1h 26min left" posted at start;
+two short countdowns: the second Notify carried `replaces_id` 2. Settings search snapshot.
+**Not verified (needs the user)**: a real low battery, plugging in taking it away, "Battery
+full" at the end of a real charge (only by test).
 
 ### The AUR package (2026-12-03, the user: "make it installable via paru or yay")
 
@@ -1944,6 +1979,10 @@ Not yet seen by the user live: everything in the new look — ask for their impr
   machine); it reads with tesseract's default language.
 
 ## Next progress (immediate)
+
+0. The user to see the battery notes for real: run down below 15 % (or raise "Low at" in
+   Settings → Notifications → Battery above the current charge and unplug), plug in (the
+   warning goes), charge to full ("Battery full"), unplug (it goes).
 
 0. The user to try the bar's autohide (Settings → Bar → Hide it) and the dock again: touch the
    edges anywhere, use the dock's menus and clicks, and say whether the dock still hides while

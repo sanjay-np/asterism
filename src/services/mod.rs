@@ -147,6 +147,11 @@ async fn run(out: Out, mut commands: UnboundedReceiver<Command>, kind: Composito
         tokio::spawn(brightness::run(out.clone(), system.clone(), receiver));
         sender
     };
+    let notes = session.clone().map(|bus| {
+        let (sender, receiver) = unbounded_channel();
+        tokio::spawn(post_notes(bus, receiver));
+        sender
+    });
     let mut awake: Option<tokio::process::Child> = None;
     // Big pictures take a lot of memory while they're decoded: a few thumbnails at a time
     let thumbnails = std::sync::Arc::new(tokio::sync::Semaphore::new(3));
@@ -196,17 +201,7 @@ async fn run(out: Out, mut commands: UnboundedReceiver<Command>, kind: Composito
                     }
                 }
             }
-            Notify(note) => {
-                if let Some(bus) = session.clone() {
-                    tokio::spawn(async move {
-                        let mut hints: std::collections::HashMap<&str, zbus::zvariant::Value> = std::collections::HashMap::new();
-                        hints.insert("urgency", zbus::zvariant::Value::U8(note.urgency));
-                        hints.insert("desktop-entry", zbus::zvariant::Value::from("asterism"));
-                        let body = ("Asterism", 0u32, note.icon.as_str(), note.summary.as_str(), note.body.as_str(), Vec::<&str>::new(), hints, -1i32);
-                        dbus::call(&bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", &body).await;
-                    });
-                }
-            }
+            Notify(_) | Withdraw(_) => forward(&notes, command),
             LockBeforeSleep(_) | Suspend | Hibernate | PowerOff | TakePowerKeys { .. } => forward(&login, command),
             FetchLyrics { .. } => {
                 let _ = lyrics.send(command);
@@ -371,4 +366,40 @@ pub async fn output(program: &str, args: &[&str]) -> Option<String> {
         return None;
     }
     String::from_utf8(result.stdout).ok()
+}
+
+/// Posts the shell's own notes, one after another (so a note taken back can't overtake the one
+/// that replaces it), through whichever daemon holds the name: often the shell itself. Remembers
+/// the id of the last note of each tag, to replace it or take it back.
+async fn post_notes(bus: zbus::Connection, mut notes: UnboundedReceiver<Command>) {
+    const NAME: &str = "org.freedesktop.Notifications";
+    const PATH: &str = "/org/freedesktop/Notifications";
+    let mut tagged: std::collections::HashMap<&'static str, u32> = std::collections::HashMap::new();
+    while let Some(command) = notes.recv().await {
+        match command {
+            Command::Notify(note) => {
+                let mut hints: std::collections::HashMap<&str, zbus::zvariant::Value> = std::collections::HashMap::new();
+                hints.insert("urgency", zbus::zvariant::Value::U8(note.urgency));
+                hints.insert("desktop-entry", zbus::zvariant::Value::from("asterism"));
+                let replaces = if note.tag.is_empty() { 0 } else { tagged.get(note.tag).copied().unwrap_or(0) };
+                let body = ("Asterism", replaces, note.icon.as_str(), note.summary.as_str(), note.body.as_str(), Vec::<&str>::new(), hints, -1i32);
+                match bus.call_method(Some(NAME), PATH, Some(NAME), "Notify", &body).await {
+                    Ok(reply) => {
+                        if !note.tag.is_empty()
+                            && let Ok(id) = reply.body().deserialize::<u32>()
+                        {
+                            tagged.insert(note.tag, id);
+                        }
+                    }
+                    Err(error) => log::warn!("couldn't post \"{}\": {error}", note.summary),
+                }
+            }
+            Command::Withdraw(tag) => {
+                if let Some(id) = tagged.remove(tag) {
+                    dbus::call(&bus, NAME, PATH, NAME, "CloseNotification", &(id,)).await;
+                }
+            }
+            _ => {}
+        }
+    }
 }

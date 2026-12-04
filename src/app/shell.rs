@@ -1047,10 +1047,11 @@ impl App {
     pub(super) fn notice(&mut self, update: &Update) {
         // A Bluetooth device running low: said once, until it's been charged again
         if let Update::Bluetooth(bluetooth) = update {
+            let low = self.config.notifications.battery_low as i32;
             for device in bluetooth.devices.iter().filter(|d| d.connected && d.battery >= 0) {
-                if device.battery <= 15 && self.bt_warned.insert(device.path.clone()) {
+                if device.battery <= low && self.bt_warned.insert(device.path.clone()) {
                     self.send(Command::Notify(crate::model::Note { summary: format!("{} is running low", device.name), body: format!("{}% left", device.battery), icon: "bluetooth".into(), ..Default::default() }));
-                } else if device.battery > 25 {
+                } else if device.battery > low + 10 {
                     self.bt_warned.remove(&device.path);
                 }
             }
@@ -1064,23 +1065,19 @@ impl App {
                 }
             }
             Update::Battery(battery) => {
-                // Running low: a word as the level crosses each line on the way down
-                let old = &self.model.battery;
-                let settings = &self.config.notifications;
-                if battery.present && old.present && battery.on_battery && !battery.charging {
-                    let (was, now) = (old.level * 100.0, battery.level * 100.0);
-                    let crossed = |line: u32| line > 0 && was > line as f32 && now <= line as f32;
-                    let left = crate::popups::battery_line(battery);
-                    let note = if crossed(settings.battery_critical) {
-                        Some(crate::model::Note { summary: "Battery critically low".into(), body: format!("{left}. Plug in now, or save your work."), icon: "battery-caution".into(), urgency: 2 })
-                    } else if crossed(settings.battery_low) {
-                        Some(crate::model::Note { summary: "Battery low".into(), body: format!("{left}. Plug in soon."), icon: "battery-low".into(), urgency: 1 })
-                    } else {
-                        None
-                    };
-                    if let Some(note) = note {
-                        self.send(Command::Notify(note));
-                    }
+                // Low, critical, full: each said once, and taken back once it no longer holds
+                let s = &self.config.notifications;
+                let news = self.battery_watch.news(&self.model.battery, battery, s.battery_low, s.battery_critical, s.battery_full);
+                let left = crate::popups::battery_line(battery);
+                for news in news {
+                    use crate::power::BatteryNews;
+                    let note = |summary: &str, body: String, icon: &str, urgency: u8| crate::model::Note { summary: summary.into(), body, icon: icon.into(), urgency, tag: "battery" };
+                    self.send(match news {
+                        BatteryNews::Critical => Command::Notify(note("Battery critically low", format!("{left}. Plug in now, or save your work."), "battery-caution", 2)),
+                        BatteryNews::Low => Command::Notify(note("Battery low", format!("{left}. Plug in soon."), "battery-low", 1)),
+                        BatteryNews::Full => Command::Notify(note("Battery full", "Charged. You can unplug it.".into(), "battery-full-charged", 1)),
+                        BatteryNews::Withdraw => Command::Withdraw("battery"),
+                    });
                 }
             }
             Update::Brightness(brightness) => {

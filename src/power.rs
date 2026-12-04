@@ -152,9 +152,141 @@ pub fn veil_alpha(level: u32) -> f32 {
     (1.0 - level.min(100) as f32 / 100.0) * 0.85
 }
 
+/// Something worth saying about the battery.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BatteryNews {
+    Low,
+    Critical,
+    Full,
+    /// The last word no longer holds (plugged in after a warning, unplugged after "full"):
+    /// take it back.
+    Withdraw,
+}
+
+/// What has been said about the battery, so each thing is said once. Warnings go by the level
+/// itself, not by a step across the line between two readings: those missed a battery already
+/// low when the shell started, unplugged when low, or lower after a sleep.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BatteryWatch {
+    /// 0 nothing, 1 low, 2 critical: said since it was last plugged in.
+    warned: u8,
+    /// "Full" was said (or it was full when we came), until it has run down a little.
+    full: bool,
+    /// A note of ours may still be up.
+    shown: bool,
+}
+
+/// How far below the "full" line it must run before reaching it again is news again.
+const FULL_AGAIN: f32 = 5.0;
+
+impl BatteryWatch {
+    /// What a new reading brings, given the last one and the lines in percent (0 = never).
+    pub fn news(&mut self, old: &crate::model::Battery, now: &crate::model::Battery, low: u32, critical: u32, full: u32) -> Vec<BatteryNews> {
+        let mut news = Vec::new();
+        if !now.present {
+            return news;
+        }
+        // Whole percent, as the bar shows it (15 % read back as a fraction is 15.000001)
+        let level = (now.level * 100.0).round();
+        let draining = |b: &crate::model::Battery| b.on_battery && !b.charging;
+        // Plugged in or out: whatever was said is out of date
+        if old.present && draining(old) != draining(now) && self.shown {
+            self.shown = false;
+            news.push(BatteryNews::Withdraw);
+        }
+        if full == 0 || level < full as f32 - FULL_AGAIN {
+            self.full = false;
+        }
+        if draining(now) {
+            let under = |line: u32| line > 0 && level <= line as f32;
+            if under(critical) && self.warned < 2 {
+                self.warned = 2;
+                self.shown = true;
+                news.push(BatteryNews::Critical);
+            } else if under(low) && self.warned < 1 {
+                self.warned = 1;
+                self.shown = true;
+                news.push(BatteryNews::Low);
+            }
+        } else {
+            self.warned = 0;
+            // Full on the charger; a battery full before the shell came isn't news
+            let topped = full > 0 && (now.full || level >= full as f32);
+            if topped && !self.full {
+                self.full = true;
+                if old.present {
+                    self.shown = true;
+                    news.push(BatteryNews::Full);
+                }
+            }
+        }
+        news
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn reading(level: f32, plugged: bool) -> crate::model::Battery {
+        crate::model::Battery { present: true, level: level / 100.0, charging: plugged && level < 100.0, on_battery: !plugged, full: plugged && level >= 100.0, ..Default::default() }
+    }
+
+    /// Feeds readings in turn, collecting what each brought.
+    fn run(watch: &mut BatteryWatch, readings: &[(f32, bool)]) -> Vec<Vec<BatteryNews>> {
+        let mut last = crate::model::Battery::default();
+        readings
+            .iter()
+            .map(|&(level, plugged)| {
+                let now = reading(level, plugged);
+                let news = watch.news(&last, &now, 15, 5, 100);
+                last = now;
+                news
+            })
+            .collect()
+    }
+
+    #[test]
+    fn warns_of_a_low_battery_once_whatever_the_level_was() {
+        use BatteryNews::*;
+        // Already low when the shell starts: said at once, not again as it drains
+        let mut watch = BatteryWatch::default();
+        assert_eq!(run(&mut watch, &[(12.0, false), (11.0, false), (10.0, false)]), vec![vec![Low], vec![], vec![]]);
+        // Straight past both lines (after a sleep): the urgent one only, then nothing more
+        let mut watch = BatteryWatch::default();
+        assert_eq!(run(&mut watch, &[(40.0, false), (4.0, false), (3.0, false)]), vec![vec![], vec![Critical], vec![]]);
+        // Low, then critical
+        let mut watch = BatteryWatch::default();
+        assert_eq!(run(&mut watch, &[(16.0, false), (15.0, false), (6.0, false), (5.0, false)]), vec![vec![], vec![Low], vec![], vec![Critical]]);
+        // Plugged in takes the warning back; unplugged while still low says it again
+        let mut watch = BatteryWatch::default();
+        assert_eq!(run(&mut watch, &[(10.0, false), (10.0, true), (11.0, false)]), vec![vec![Low], vec![Withdraw], vec![Low]]);
+        // Lines at 0 say nothing
+        let mut watch = BatteryWatch::default();
+        assert!(watch.news(&reading(50.0, false), &reading(2.0, false), 0, 0, 0).is_empty());
+    }
+
+    #[test]
+    fn says_when_the_battery_is_full() {
+        use BatteryNews::*;
+        // Charged to full on the charger
+        let mut watch = BatteryWatch::default();
+        assert_eq!(run(&mut watch, &[(97.0, true), (99.0, true), (100.0, true), (100.0, true)]), vec![vec![], vec![], vec![Full], vec![]]);
+        // Full when the shell started: not news; unplugged and back in at once: not again
+        let mut watch = BatteryWatch::default();
+        assert_eq!(run(&mut watch, &[(100.0, true), (99.0, false), (99.0, true), (100.0, true)]), vec![vec![], vec![], vec![], vec![]]);
+        // Said, then unplugged: taken back; run down and charged again: said again
+        let mut watch = BatteryWatch::default();
+        assert_eq!(run(&mut watch, &[(98.0, true), (100.0, true), (99.0, false), (80.0, false), (90.0, true), (100.0, true)]), vec![vec![], vec![Full], vec![Withdraw], vec![], vec![], vec![Full]]);
+        // A charge limit: "full" at the line the user set
+        let mut watch = BatteryWatch::default();
+        let (a, b) = (reading(78.0, true), reading(80.0, true));
+        assert!(watch.news(&crate::model::Battery::default(), &a, 15, 5, 80).is_empty());
+        assert_eq!(watch.news(&a, &b, 15, 5, 80), vec![Full]);
+        // No battery, nothing
+        let mut watch = BatteryWatch::default();
+        assert!(watch.news(&a, &crate::model::Battery::default(), 15, 5, 100).is_empty());
+    }
 
     fn system() -> SystemPower {
         SystemPower { lid: "suspend".into(), lid_plugged: String::new(), lid_docked: "ignore".into(), button: "poweroff".into(), hibernate: false }

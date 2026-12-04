@@ -66,11 +66,11 @@ impl App {
         }
         for event in self.model.timers.tick(Instant::now()) {
             let note = match event {
-                Event::CountdownDone(total) => Note { summary: "Time's up".into(), body: format!("Your {} countdown is done.", length_text(total)), icon: "alarm-symbolic".into(), urgency: 2 },
-                Event::FocusNext(Phase::Work, round) => Note { summary: "Back to it".into(), body: format!("Round {round}: {} of focus.", length_text(self.model.timers.settings.work)), icon: "alarm-symbolic".into(), urgency: 1 },
+                Event::CountdownDone(total) => Note { summary: "Time's up".into(), body: format!("Your {} countdown is done.", length_text(total)), icon: "alarm-symbolic".into(), urgency: 2, tag: "timer" },
+                Event::FocusNext(Phase::Work, round) => Note { summary: "Back to it".into(), body: format!("Round {round}: {} of focus.", length_text(self.model.timers.settings.work)), icon: "alarm-symbolic".into(), urgency: 1, tag: "timer" },
                 Event::FocusNext(phase, _) => {
                     let (name, length) = if phase == Phase::LongBreak { ("a long break", self.model.timers.settings.long_break) } else { ("a break", self.model.timers.settings.short_break) };
-                    Note { summary: "Take a break".into(), body: format!("Time for {name}: {}.", length_text(length)), icon: "alarm-symbolic".into(), urgency: 1 }
+                    Note { summary: "Take a break".into(), body: format!("Time for {name}: {}.", length_text(length)), icon: "alarm-symbolic".into(), urgency: 1, tag: "timer" }
                 }
             };
             self.send(Command::Notify(note));

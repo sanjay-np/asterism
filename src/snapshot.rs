@@ -414,7 +414,7 @@ pub fn run(config_path: &Path, options: Options) -> anyhow::Result<()> {
     }
     if let Some(panel) = options.panel.as_deref() {
         let h = if matches!(panel, "launcher" | "wallpapers" | "shortcuts" | "clipboard" | "dashboard" | "settings" | "overview") { (options.width * 0.625).round() } else if matches!(panel, "control" | "auth" | "wifi" | "pair") { 700.0 } else { 0.0 };
-        let shown = crate::app::preview(panel, &options.query, &theme, &mut painter, &model, &config, options.width, h, scale).ok_or_else(|| anyhow::anyhow!("no panel called {panel}"))?;
+        let shown = crate::app::preview(panel, &options.query, &theme, &mut painter, &model, &config, options.width, h, scale, options.focus.as_deref(), options.hover.as_deref()).ok_or_else(|| anyhow::anyhow!("no panel called {panel}"))?;
         let mut picture = sky(shown.width(), shown.height(), &config);
         picture.draw_pixmap(0, 0, shown.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
         picture.save_png(&options.path)?;

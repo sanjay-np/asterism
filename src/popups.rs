@@ -189,6 +189,33 @@ impl<'c, 'a> Col<'c, 'a> {
         self.push(piece, th + 4.0);
     }
 
+    /// What shows when there's nothing to show: an icon in a soft disc, a line saying so, and a
+    /// quieter one saying what will turn up here (or what to do), centred.
+    fn empty(&mut self, key: &str, icon: &str, headline: &str, hint: &str) {
+        let t = self.theme();
+        let strong = Font::new(t.text).weight(500);
+        let small = Font::new(t.text - 1.0);
+        let lines = self.ctx.text.wrap(hint, small, self.w - 24.0, 3);
+        let (_, sh) = self.ctx.text.measure("Ag", strong);
+        let (_, lh) = self.ctx.text.measure("Ag", small);
+        let disc = 44.0;
+        let h = 10.0 + disc + 12.0 + sh + 4.0 + lh * lines.len() as f32 + 8.0;
+        let mut piece = Piece::new(key, self.w, h);
+        let cx = self.w / 2.0;
+        piece.prims.push(Prim::Rect { x: cx - disc / 2.0, y: 10.0, w: disc, h: disc, radius: disc / 2.0, color: t.container_high });
+        piece.prims.push(Prim::Icon { x: cx - 11.0, y: 10.0 + (disc - 22.0) / 2.0, size: 22.0, name: icon.into(), color: t.color_soft });
+        let mut y = 10.0 + disc + 12.0;
+        let (hw, _) = self.ctx.text.measure(headline, strong);
+        piece.prims.push(Prim::Text { x: ((self.w - hw) / 2.0).round(), y, text: headline.into(), font: strong, color: t.color_text });
+        y += sh + 4.0;
+        for line in lines {
+            let (lw, _) = self.ctx.text.measure(&line, small);
+            piece.prims.push(Prim::Text { x: ((self.w - lw) / 2.0).round(), y, text: line, font: small, color: t.color_soft });
+            y += lh;
+        }
+        self.push(piece, h);
+    }
+
     /// A row of pill buttons sharing the width; a filled one is the main thing to do.
     fn buttons(&mut self, key: &str, items: Vec<(String, bool, Option<Action>)>) {
         let t = self.theme();
@@ -532,7 +559,30 @@ fn media(col: &mut Col) {
     let t = col.theme();
     let model = col.ctx.model;
     let Some(player) = model.media.player() else {
-        col.title("media.title", "Nothing playing", "");
+        col.empty("media.none", "music", "Nothing playing", "Music or a video from any app shows up here, with its controls.");
+        // A way to start some: the music and video players you have (the desktop files are
+        // read when the dock first comes up; asked for here when it hasn't)
+        if model.apps.is_empty() && !col.ctx.requested.contains("apps") {
+            col.ctx.requests.push(Command::LoadApps);
+        }
+        let players: Vec<(String, String)> = model
+            .apps
+            .iter()
+            .filter(|e| {
+                let about = format!("{} {} {}", e.name, e.generic, e.keywords).to_lowercase();
+                ["music", "audio player", "media player", "video player", "podcast"].iter().any(|w| about.contains(w))
+            })
+            .take(3)
+            .map(|e| (e.id.clone(), e.name.clone()))
+            .collect();
+        if !players.is_empty() {
+            col.separator();
+            col.gap(2.0);
+            for (n, (id, name)) in players.into_iter().enumerate() {
+                let action = Action::Both(Box::new(Action::DockLaunch(id.clone())), Box::new(Action::CloseMenu));
+                col.row(&format!("media.open.{n}"), Some("play"), &format!("Open {name}"), "", Mark::None, true, Some(action));
+            }
+        }
         return;
     };
     let art = 76.0;
@@ -966,6 +1016,8 @@ fn notifications(col: &mut Col) {
     col.title("centre.title", "Notifications", &subtitle);
     col.row("centre.quiet", Some(if n.quiet { "bell-slash" } else { "bell" }), "Do not disturb", "", Mark::Switch(n.quiet), true, send(Command::NotificationsQuiet));
     if n.list.is_empty() {
+        col.separator();
+        col.empty("centre.none", "bell", "You're all caught up", if n.quiet { "Do not disturb is on: new ones wait here quietly." } else { "New notifications show up here." });
         return;
     }
     col.row("centre.clear", Some("close"), "Clear all", "", Mark::None, true, send(Command::NotificationsClear));

@@ -118,7 +118,7 @@ history (etea-bar) was removed on request; keep the ETEA Shell credit in the REA
 cargo build --release
 ./target/release/asterism                       # run the shell (refuses if one already runs)
 ./target/release/asterism msg help              # drive the running shell
-cargo test --release                            # 127 tests (+3 opt-in, --ignored), see below
+cargo test --release                            # 129 tests (+3 opt-in, --ignored), see below
 ASTERISM_WRITE_LOGO=1 cargo test --release logo # rewrite assets/logo/asterism.svg from src/logo.rs
 ASTERISM_SOUNDS=dir cargo test --release write_samples -- --ignored   # the pet's sounds as WAVs
 cargo test --release pet::tests::frame_cost -- --ignored --nocapture  # what a pet frame costs
@@ -304,6 +304,10 @@ main.rs ── CLI: run | msg … | --snapshot …
    │     power.rs   the dim (backlight via the brightness service + `Veil`s, 1-px Overlay layers, over
    │               screens with no backlight), screens off/on, the lid and the power button
    │     timer.rs   timer actions and the once-a-second tick
+   │     fade.rs    closed panels fade out: the last frame kept on the surface (no input, no keys)
+   │               and blended down to clear over `t.fast`, then dropped (`fade_out`, `step_fades`)
+   │     catcher.rs a menu opened by a keybind (no grab): a clear Top layer over its screen with
+   │               holes for the bar's band and the menu; a press on it closes the menu
    │     day.rs     the day panel: open/close (a card centred under the bar), its keys
    │               (task field, notes), tick/remove/clear, a save 1 s after the last change
    │     pet.rs     the pets (`Vec<PetSurface>`, slot = place in `[pet] pets`, no limit): 240×180 Overlay surfaces moved by
@@ -390,7 +394,8 @@ main.rs ── CLI: run | msg … | --snapshot …
   wp_fractional_scale + wp_viewporter, else integer buffer scale).
 - Menus are xdg popups under the bar. Clicked open: pointer grab, bar layer keyboard
   `OnDemand` while open. Opened by `msg` (no serial): no grab, bar layer keyboard `Exclusive`
-  (Esc or the same keybind closes). Back to `None` on close.
+  (Esc or the same keybind closes), and the catcher (`app/catcher.rs`) for clicks beside it.
+  Back to `None` on close.
 - Panels (`app/shell.rs`, `PanelKind`) are layer surfaces (`Role::Layer`), except the settings
   app, an xdg toplevel (`Role::Window`, `open_window`, app id `asterism-settings`, min 720×480,
   decorations asked of the server: niri and Hyprland draw none, so it has its own title area
@@ -520,7 +525,10 @@ with a test in `ipc::tests`.
   panel must call `Painter::forget_surface` (each panel opening is a new surface id). Thumbnail
   decoding is limited to 3 at a time (semaphore in `services::run`).
 
-### Tests (127, +3 opt-in)
+### Tests (129, +3 opt-in)
+
+Added 2026-12-04 (UI round): `launcher::the_most_used_row_stands_alone_and_keys_keep_their_column`,
+`ui::focus_tests::the_keyboard_walks_a_grid_and_a_list`.
 
 Added 2026-12-04 (battery notes): `power` (a low battery is warned of once whatever the level
 was: at start, past both lines, unplugged again while low; "full" said once on the charger, not
@@ -600,7 +608,8 @@ privacy pill, the bare bar's ink, the kanji dot below, workspaces shown on niri,
 wallpaper picker reworked, wallpaper folders, sharper moving wallpapers, the logo; newest first)
 
 **State of the tree**: the user's commits up to 17e70b0 hold everything up to the bar's
-autohide and the AUR package. After it, uncommitted: the battery notes (2026-12-04). Before that, the user's commits up to 9bf9d80 hold everything up to the bar's
+autohide and the AUR package. After it, uncommitted: the battery notes (2026-12-04, committed by the user as ae7acda), then the
+UI round (2026-12-04). Before that, the user's commits up to 9bf9d80 hold everything up to the bar's
 arrangement (2026-11-24). After it, uncommitted (all 2026-11-24, installed on the user's
 machine): the privacy pill, the bare bar's ink (per item), the kanji dot below, workspaces
 shown on niri, the wallpaper picker reworked, wallpaper folders, sharper moving wallpapers.
@@ -608,6 +617,64 @@ README brought up to date with all of them the same day, every screenshot remade
 trimmed at the user's request (993 → 588 lines): it now says what each feature does and how to
 reach it, and leaves how things work inside, every option and the code map to this file and
 config.example.toml. Keep new README text to that level.
+
+### The UI and feel round (2026-12-04, the user: "enhance all the UI components and enhance the
+user experience too"; after an audit they picked all eight offered: launcher, dashboard, the
+bar's right side, empty states; keyboard everywhere, menus close on click, press feedback and
+motion, the picker's space)
+
+- **Launcher** (`launcher.rs`): with no query, a MOST USED row (up to `FREQUENT_MAX` 8, by the
+  launch counts the ranking already kept; `Launcher.frequent`) over ALL APPS (A–Z, those left
+  out), each under a small capital label (`LABEL_H`); a hint under the field ("= maths · > a
+  command · >ssh a host · :emoji · ? the web"); the grid uses the height down to 56 px off the
+  foot. Keys walk "slots" (`slot_of`, `hit_at`), so ↓ from the short top row keeps its column
+  (tested). Page dots jump by `first_on_page`.
+- **Dashboard** (`dashboard.rs`): the sort pills became the column headings (`dash.column.*`:
+  Name, CPU, Memory; the sorting one underlined in the accent, tooltip "Biggest … first").
+  *End* only on the row under the pointer or the keyboard's ring (`build(…, near)`) or while
+  armed. Graphs no longer open empty: on `WatchProcesses(true)` the machine service takes a
+  baseline, samples again 500 ms later and resets its ticker (`look_now`), so figures show at
+  once.
+- **Bar's right side** (`bar.rs`): a short hairline divider between modules (`divided()`,
+  `between()`: gap = spacing × 2 + 1; not in arrange mode, where the tints mark them); the
+  temperature reads "47°C" (was a bare number beside the weather's).
+- **Empty states** (`popups.rs` `Col::empty(key, icon, headline, hint)`): media with no player
+  ("Nothing playing", then "Open APP" rows for players among the desktop files, asking
+  `LoadApps` if needed); notification centre "You're all caught up" (the hint says when do not
+  disturb is on).
+- **Keyboard in panels** (`ui::next_focus(pieces, current, Toward)`, tested; `App::panel_keys`):
+  the control centre, dashboard and desktop menu take arrows (by geometry: ahead + 2 × aside,
+  aside measured to the piece's nearest edge, so a wide slider is reachable), Tab / Shift+Tab
+  (reading order), Enter/Space (the piece's left action; the first press with nothing focused
+  just puts the ring on the first), ← → on a slider nudge it. The ring: a 2 px accent
+  `widgets::outline` 3 px round the piece (`ringed`), part of its damage hash. Hover glow is now
+  pointer-only.
+- **Menus close on click when opened by a key** (`app/catcher.rs`): with no serial there's no
+  grab, so `open_menu` puts up `asterism-catcher`, a clear Top layer over that output (1-px
+  buffer, `present_fill`), input everywhere but the bar's band and the menu's place (from the
+  popup's configure, `PopupSurface.placed`); a press on it closes the menu, a press on the bar
+  goes to the bar (another item opens its own menu, with a grab). Dropped in `close_menu`.
+- **Press feedback and motion**: a pressed small button (not rows, not bar items: `dips`)
+  shrinks to 0.96 round its centre in panels and menus; pressed rows' state layer darkens.
+  Panels fade out as fast as they come in (`app/fade.rs`: the last frame blended down,
+  `(1−t)²` over `t.fast`, no input or keys meanwhile, a fallback timer for screens that send
+  no frames); not the dock (it slides) or Settings (a window).
+- **Wallpaper picker** (`wallpapers.rs`): columns chosen among the widest that fit up to two
+  more, whichever fills the screen best (7 × 5 on 1920×1200), not a fixed width with margins.
+- Snapshots: `--focus KEY` and `--hover KEY` now also reach `--panel control|dashboard|…`
+  (`preview(…, focus, hover)`).
+
+Verified: 129 tests; clippy (only the old appcolors warning); snapshots: launcher (empty and
+typing), dashboard (live figures at open, headings, End on the hovered row and on the ring),
+the bar's dividers in transparent, line and frame, the temperature, media and notification
+empty states, the control centre with the ring on a tile and a slider, the picker 7 × 5;
+nested niri: the control centre still mapped 50 ms after closing and gone after 1 s (the fade),
+`msg menu calendar` → `asterism-catcher` mapped; a pretend click inside the menu kept it, one
+beside it closed it (and the catcher), one on the bar's volume opened the sound menu.
+**Not verified (needs the user)**: keys in the control centre, dashboard and desktop menu; the
+press and the fade by eye (the nested window got few frames); a Mod+N menu closed by a click
+on their screen (and on the HDMI monitor); the launcher's top row with their own counts.
+Installed and restarted on the user's machine the same day.
 
 ### Battery notes (2026-12-04, the user: "the battery notification doesn't work correctly, when
 there is low battery it doesn't give notification, when battery is full it should also give
@@ -1945,9 +2012,7 @@ Not yet seen by the user live: everything in the new look — ask for their impr
 
 - No 802.1X (enterprise) wifi.
 - Notification bodies are plain text (markup stripped); no inline reply.
-- `msg menu` opens without a pointer grab: clicking elsewhere doesn't close it (Esc / keybind).
 - Toasts show on the focused output only and stay there.
-- The control centre and the dashboard answer only Esc on the keyboard (no arrow navigation).
 - The overview has no live thumbnails (niri offers no per-window capture).
 - Clipboard history is in memory only: empty after a restart (on purpose).
 - The changer lists one folder at a time (no subfolders; switch from the button under its
@@ -1979,6 +2044,12 @@ Not yet seen by the user live: everything in the new look — ask for their impr
   machine); it reads with tesseract's default language.
 
 ## Next progress (immediate)
+
+0. The user to try the UI round: in the control centre (Mod+A) and the dashboard, arrows, Tab
+   and Enter (a ring shows where the keys are; ← → on a slider); Mod+N then a click beside the
+   menu closes it; buttons dipping when pressed and panels fading out; the launcher's MOST USED
+   row; the dashboard's headings and End on hover; the picker filling the screen; the dividers
+   in the bar's right side.
 
 0. The user to see the battery notes for real: run down below 15 % (or raise "Low at" in
    Settings → Notifications → Battery above the current charge and unplug), plug in (the
@@ -2049,8 +2120,8 @@ Not yet seen by the user live: everything in the new look — ask for their impr
    or out of reach: AI chat, Google Lens, stocks/GitHub widgets, a music library, SDDM theme,
    ETEA's planet/orbit and lock scenes.
 
-Control centre follow-ups: keyboard navigation (only Esc today). (The night light tile and the
-left hot corner, now the day panel's, exist.)
+(The control centre's keyboard navigation, night light tile and left hot corner, now the day
+panel's, exist.)
 
 Wallpaper follow-ups (small, any time): per-output pictures, WebP.
 

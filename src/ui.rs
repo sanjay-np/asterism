@@ -532,3 +532,114 @@ impl Animator {
         tween.from + (tween.to - tween.from) * tween.ease.apply(p)
     }
 }
+
+/// Which way the keyboard moves through a panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Toward {
+    Up,
+    Down,
+    Left,
+    Right,
+    /// Tab and Shift+Tab: in reading order, round the ends.
+    Next,
+    Previous,
+}
+
+/// Whether the keyboard can stop on a piece: something to click or drag, or a row.
+pub fn reachable(p: &Piece) -> bool {
+    p.actions.left.is_some() || p.actions.drag.is_some() || p.highlight
+}
+
+/// Where the keyboard goes from `current` (a piece's key) among a panel's pieces: by Tab in
+/// reading order, by an arrow to the nearest reachable piece that way (straight ahead counting
+/// more than off to the side). From nowhere, the first one (the last, going up or back).
+pub fn next_focus(pieces: &[Piece], current: Option<&str>, toward: Toward) -> Option<String> {
+    let mut order: Vec<&Piece> = pieces.iter().filter(|p| reachable(p)).collect();
+    // Rows within a few pixels of each other read as one line
+    order.sort_by(|a, b| ((a.y / 6.0).round() as i64).cmp(&((b.y / 6.0).round() as i64)).then(a.x.total_cmp(&b.x)));
+    if order.is_empty() {
+        return None;
+    }
+    let at = current.and_then(|k| order.iter().position(|p| p.key == k));
+    let Some(at) = at else {
+        let back = matches!(toward, Toward::Up | Toward::Previous | Toward::Left);
+        return Some(if back { order[order.len() - 1] } else { order[0] }.key.clone());
+    };
+    let n = order.len();
+    match toward {
+        Toward::Next => return Some(order[(at + 1) % n].key.clone()),
+        Toward::Previous => return Some(order[(at + n - 1) % n].key.clone()),
+        _ => {}
+    }
+    let here = order[at];
+    let centre = |p: &Piece| (p.x + p.w / 2.0, p.y + p.h / 2.0);
+    let (hx, hy) = centre(here);
+    order
+        .iter()
+        .filter(|p| p.key != here.key)
+        .filter_map(|p| {
+            let (x, y) = centre(p);
+            // How far ahead, and how far aside (to its nearest edge: a wide slider is right
+            // below whatever sits over any part of it); only what really lies that way
+            let off = |from: f32, start: f32, length: f32| if from < start { start - from } else if from > start + length { from - start - length } else { 0.0 };
+            let (ahead, aside) = match toward {
+                Toward::Up => (hy - y, off(hx, p.x, p.w)),
+                Toward::Down => (y - hy, off(hx, p.x, p.w)),
+                Toward::Left => (hx - x, off(hy, p.y, p.h)),
+                Toward::Right => (x - hx, off(hy, p.y, p.h)),
+                _ => unreachable!(),
+            };
+            // Beside each other on a line, up and down skip it; above and below, left and right do
+            let level = (y - hy).abs() < (here.h.min(p.h) / 2.0).max(4.0);
+            let fits = match toward {
+                Toward::Up | Toward::Down => ahead > 2.0 && !level,
+                _ => ahead > 2.0 && level,
+            };
+            fits.then_some((ahead + aside * 2.0, p))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, p)| p.key.clone())
+}
+
+#[cfg(test)]
+mod focus_tests {
+    use super::*;
+
+    fn at(key: &str, x: f32, y: f32, w: f32, h: f32) -> Piece {
+        let mut p = Piece::new(key, w, h);
+        p.x = x;
+        p.y = y;
+        p.actions.left = Some(Action::CloseMenu);
+        p
+    }
+
+    #[test]
+    fn the_keyboard_walks_a_grid_and_a_list() {
+        // Two tiles a row, two rows, then a wide slider and a row of round buttons
+        let mut pieces = vec![at("a", 0.0, 0.0, 100.0, 40.0), at("b", 110.0, 0.0, 100.0, 40.0), at("c", 0.0, 50.0, 100.0, 40.0), at("d", 110.0, 50.0, 100.0, 40.0)];
+        let mut slider = Piece::new("s", 210.0, 20.0);
+        slider.y = 100.0;
+        slider.actions.drag = Some((Slider::Volume, 1.0));
+        pieces.push(slider);
+        pieces.push(at("x", 20.0, 130.0, 30.0, 30.0));
+        pieces.push(at("y", 160.0, 130.0, 30.0, 30.0));
+        // Something to look at only is never a stop
+        pieces.push(Piece::new("title", 200.0, 20.0));
+        let go = |from: Option<&str>, toward| next_focus(&pieces, from, toward);
+        assert_eq!(go(None, Toward::Down).as_deref(), Some("a"));
+        assert_eq!(go(None, Toward::Up).as_deref(), Some("y"));
+        assert_eq!(go(Some("a"), Toward::Right).as_deref(), Some("b"));
+        assert_eq!(go(Some("b"), Toward::Down).as_deref(), Some("d"));
+        assert_eq!(go(Some("d"), Toward::Down).as_deref(), Some("s"));
+        assert_eq!(go(Some("s"), Toward::Down).as_deref(), Some("x"));
+        assert_eq!(go(Some("x"), Toward::Right).as_deref(), Some("y"));
+        assert_eq!(go(Some("y"), Toward::Up).as_deref(), Some("s"));
+        // Nothing further that way: no move
+        assert_eq!(go(Some("b"), Toward::Right), None);
+        assert_eq!(go(Some("a"), Toward::Up), None);
+        // Tab reads along, and round
+        assert_eq!(go(Some("b"), Toward::Next).as_deref(), Some("c"));
+        assert_eq!(go(Some("y"), Toward::Next).as_deref(), Some("a"));
+        assert_eq!(go(Some("a"), Toward::Previous).as_deref(), Some("y"));
+    }
+}

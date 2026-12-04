@@ -88,10 +88,12 @@ mod arrange;
 mod autohide;
 mod backdrop;
 mod blur;
+mod catcher;
 mod clipboard;
 mod day;
 mod desk;
 mod dock;
+mod fade;
 mod idle;
 mod live;
 mod night;
@@ -359,6 +361,8 @@ struct PopupSurface {
     content_h: f32,
     view_h: f32,
     focusables: Vec<Focusable>,
+    /// Where the compositor put it, from the bar's corner (x, y, width, height).
+    placed: Option<(i32, i32, i32, i32)>,
 }
 
 impl PopupSurface {
@@ -469,6 +473,10 @@ pub struct App {
     bt_warned: HashSet<String>,
     /// What has been said about the battery (low, critical, full).
     battery_watch: crate::power::BatteryWatch,
+    /// Panels just closed, fading out.
+    fading: Vec<fade::Fading>,
+    /// Under a menu opened by a keybind: a click on it is a click beside the menu.
+    catcher: Option<catcher::Catcher>,
     pet_timer: bool,
     pet_idle: bool,
     pet_idle_watch: Option<smithay_client_toolkit::reexports::protocols::ext::idle_notify::v1::client::ext_idle_notification_v1::ExtIdleNotificationV1>,
@@ -583,6 +591,9 @@ impl App {
         }
         if let Some(panel) = self.panels.iter_mut().find(|p| p.surf.is(wl)) {
             return Some(&mut panel.surf);
+        }
+        if let Some(fading) = self.fading.iter_mut().find(|f| f.panel.surf.is(wl)) {
+            return Some(&mut fading.panel.surf);
         }
         if let Some(backdrop) = self.backdrops.iter_mut().find(|b| b.surf.is(wl)) {
             return Some(&mut backdrop.surf);
@@ -938,6 +949,7 @@ impl App {
     // ---------------------------------------------------------------- menus
 
     fn close_menu(&mut self) {
+        self.catcher = None;
         if let Some(popup) = self.popup.take() {
             let parent = popup.parent;
             drop(popup);
@@ -1030,7 +1042,11 @@ impl App {
             content_h,
             view_h: h,
             focusables: Vec::new(),
+            placed: None,
         });
+        if serial.is_none() {
+            self.open_catcher(bar_index);
+        }
         self.bars[bar_index].surf.dirty = true;
     }
 
@@ -1064,6 +1080,9 @@ impl App {
                 }
                 Command::ScanBluetooth => {
                     self.requested.insert("btscan".into());
+                }
+                Command::LoadApps => {
+                    self.requested.insert("apps".into());
                 }
                 _ => {}
             }
@@ -1522,6 +1541,7 @@ impl App {
                 self.draw_panel(index);
             }
         }
+        self.step_fades();
         // Text sliding by doesn't need every frame: thirty a second is smooth at its pace
         if marquee_moving && !self.marquee_timer {
             self.marquee_timer = true;
@@ -1648,6 +1668,9 @@ impl App {
                 }
             }
             _ => {}
+        }
+        if self.catcher_pointer(event) {
+            return;
         }
         if let Some(index) = self.pets.iter().position(|p| p.surf.is(&event.surface)) {
             return self.pet_pointer_event(index, event);
@@ -2153,8 +2176,18 @@ fn underline(t: &Theme, piece: &Piece, amount: f32, lift_y: f32) -> Prim {
 /// An open menu, drawn into a new canvas. Its pieces are placed on the card, the card
 /// inside the room left for its halos. A menu taller than its card scrolls: the content slides
 /// inside, fading where it's cut, with ETEA's thread-and-star scroll bar beside it.
+/// How far a pressed button, tile or switch sinks in.
+const DIP: f32 = 0.96;
+
+/// Whether a piece sinks in while pressed: something small you click (a button, a tile, a
+/// switch). Rows light up instead, and big things (a whole card, a catcher) stay put.
+fn dips(p: &Piece) -> bool {
+    p.actions.left.is_some() && !p.highlight && !p.lift && p.w < 480.0 && p.w * p.h < 160_000.0
+}
+
 pub fn render_popup(surf: &mut Surf, mut pieces: Vec<Piece>, painter: &mut Painter, t: &Theme, scroll: Option<Scroll>) -> Option<Damage> {
     let hovered = surf.hovered.clone();
+    let pressed = surf.pressed.clone();
     let focus = surf.focus.clone();
     let on = |key: &str| hovered.as_deref() == Some(key) || focus.as_deref() == Some(key);
     let offset = match scroll {
@@ -2173,6 +2206,10 @@ pub fn render_popup(surf: &mut Surf, mut pieces: Vec<Piece>, painter: &mut Paint
     let lifts: Vec<f32> = pieces
         .iter()
         .map(|p| {
+            if dips(p) {
+                let pressing = pressed.as_deref() == Some(p.key.as_str());
+                return surf.anim.value(&format!("{}.press", p.key), if pressing { DIP } else { 1.0 }, t.fast * 0.6, Ease::OutCubic);
+            }
             if !p.lift {
                 return 1.0;
             }
@@ -2183,9 +2220,11 @@ pub fn render_popup(surf: &mut Surf, mut pieces: Vec<Piece>, painter: &mut Paint
     let glows: Vec<f32> = pieces
         .iter()
         .map(|p| {
-            // Rows light up; a reachable piece that isn't a row shows the keyboard with its star
+            // Rows light up, more while pressed; a reachable piece that isn't a row shows the
+            // keyboard with its star
             let lit = on(&p.key) && (p.highlight || p.lift || focus.as_deref() == Some(p.key.as_str()));
-            surf.anim.value(&format!("{}.hl", p.key), if lit { 1.0 } else { 0.0 }, t.fast, Ease::OutCubic)
+            let pressing = pressed.as_deref() == Some(p.key.as_str()) && (p.highlight || p.lift);
+            surf.anim.value(&format!("{}.hl", p.key), if pressing { 1.6 } else if lit { 1.0 } else { 0.0 }, t.fast, Ease::OutCubic)
         })
         .collect();
     let opened = surf.anim.value_from("popup.open", 0.0, 1.0, t.normal, Ease::OutCubic);
@@ -2438,12 +2477,16 @@ impl LayerShellHandler for App {
         }
         self.props.retain(|p| &p.layer != layer);
         self.panels.retain(|p| !p.is_layer(layer));
+        self.fading.retain(|f| !f.panel.is_layer(layer));
         self.backdrops.retain(|b| &b.layer != layer);
         self.veils.retain(|v| &v.layer != layer);
         self.edges.retain(|e| &e.layer != layer);
         if self.dock.sensor.as_ref().is_some_and(|s| &s.layer == layer) {
             self.dock.sensor = None;
             self.dock.on_sensor = false;
+        }
+        if self.catcher.as_ref().is_some_and(|c| &c.layer == layer) {
+            self.catcher = None;
         }
         for desk in &mut self.desks {
             desk.parts.retain(|p| &p.layer != layer);
@@ -2476,6 +2519,10 @@ impl LayerShellHandler for App {
         if self.dock.sensor.as_ref().is_some_and(|s| &s.layer == layer) {
             let (w, h) = configure.new_size;
             return self.dock_sensor_configured(w, h);
+        }
+        if self.catcher.as_ref().is_some_and(|c| &c.layer == layer) {
+            let (w, h) = configure.new_size;
+            return self.catcher_configured(w, h);
         }
         if self.peek.as_ref().is_some_and(|p| &p.layer == layer) {
             return self.peek_configured();
@@ -2534,13 +2581,15 @@ impl LayerShellHandler for App {
 }
 
 impl PopupHandler for App {
-    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, popup: &Popup, _: PopupConfigure) {
+    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, popup: &Popup, configure: PopupConfigure) {
         if let Some(open) = self.popup.as_mut()
             && &open.popup == popup
         {
             open.surf.configured = true;
             open.surf.dirty = true;
             open.surf.frame_pending = false;
+            open.placed = Some((configure.position.0, configure.position.1, configure.width, configure.height));
+            self.catcher_region();
         }
     }
 
@@ -2823,6 +2872,8 @@ pub fn run(config_path: PathBuf) -> anyhow::Result<()> {
         dock: dock::DockState::default(),
         bt_warned: HashSet::new(),
         battery_watch: Default::default(),
+        fading: Vec::new(),
+        catcher: None,
         pet_timer: false,
         pet_idle: false,
         pet_idle_watch: None,

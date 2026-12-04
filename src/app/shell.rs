@@ -181,6 +181,7 @@ impl App {
     }
 
     pub(super) fn close_panel(&mut self, kind: PanelKind) {
+        self.fade_out(kind);
         for panel in self.panels.iter().filter(|p| p.kind == kind) {
             self.painter.forget_surface(panel.surf.id);
         }
@@ -315,7 +316,9 @@ impl App {
             }
             PanelKind::Dashboard => {
                 let Some(dashboard) = self.dashboard.as_ref() else { return };
-                (dashboard.build(&self.model, &self.theme, &mut self.painter.text, w, 8.0), None, if self.theme.on_top { -10.0 } else { 10.0 })
+                let surf = &self.panels[index].surf;
+                let near = surf.hovered.clone().or_else(|| surf.focus.clone());
+                (dashboard.build(&self.model, &self.theme, &mut self.painter.text, w, 8.0, near.as_deref()), None, if self.theme.on_top { -10.0 } else { 10.0 })
             }
             PanelKind::Clipboard => {
                 let Some(picker) = self.clip_picker.as_mut() else { return };
@@ -472,6 +475,51 @@ impl App {
                 self.sheet = Some(crate::shortcuts::Sheet::new());
                 self.open_panel(PanelKind::Shortcuts, Layer::Overlay, Anchor::all(), (0, 0), (0, 0, 0, 0), KeyboardInteractivity::Exclusive, -1);
             }
+        }
+    }
+
+    /// The keys of a panel that has none of its own (the control centre, the dashboard, the
+    /// desktop's menu): arrows to the nearest thing that way, Tab along, Enter or Space to
+    /// press it, left and right on a slider to move it, Esc to close.
+    fn panel_keys(&mut self, kind: PanelKind, event: &KeyEvent) {
+        use crate::ui::Toward;
+        let Some(index) = self.panel_index(kind) else { return };
+        let toward = match event.keysym {
+            Keysym::Escape => return self.close_panel(kind),
+            Keysym::Up => Some(Toward::Up),
+            Keysym::Down => Some(Toward::Down),
+            Keysym::Left => Some(Toward::Left),
+            Keysym::Right => Some(Toward::Right),
+            Keysym::Tab if self.modifiers.shift => Some(Toward::Previous),
+            Keysym::Tab => Some(Toward::Next),
+            Keysym::ISO_Left_Tab => Some(Toward::Previous),
+            Keysym::Return | Keysym::KP_Enter | Keysym::space => None,
+            _ => return,
+        };
+        let surf = &self.panels[index].surf;
+        let focused = surf.focus.as_ref().and_then(|k| surf.pieces.iter().find(|p| &p.key == k)).cloned();
+        match toward {
+            Some(way @ (Toward::Left | Toward::Right)) if focused.as_ref().is_some_and(|p| p.actions.drag.is_some()) => {
+                let (slider, max) = focused.and_then(|p| p.actions.drag).expect("checked");
+                self.nudge(slider, max, way == Toward::Right);
+            }
+            Some(way) => {
+                let next = crate::ui::next_focus(&surf.pieces, surf.focus.as_deref(), way);
+                if let Some(next) = next {
+                    let surf = &mut self.panels[index].surf;
+                    surf.focus = Some(next);
+                    surf.dirty = true;
+                }
+            }
+            None => match focused.and_then(|p| p.actions.left.clone()) {
+                Some(action) => self.act(action, None, 0),
+                None if self.panels[index].surf.focus.is_none() => {
+                    let surf = &mut self.panels[index].surf;
+                    surf.focus = crate::ui::next_focus(&surf.pieces, None, Toward::Next);
+                    surf.dirty = true;
+                }
+                None => {}
+            },
         }
     }
 
@@ -823,26 +871,17 @@ impl App {
             return;
         }
         if self.panel_index(PanelKind::DeskMenu).is_some() {
-            if event.keysym == Keysym::Escape {
-                self.close_panel(PanelKind::DeskMenu);
-            }
-            return;
+            return self.panel_keys(PanelKind::DeskMenu, event);
         }
         if self.panel_index(PanelKind::Control).is_some() {
-            if event.keysym == Keysym::Escape {
-                self.close_panel(PanelKind::Control);
-            }
-            return;
+            return self.panel_keys(PanelKind::Control, event);
         }
         if self.panel_index(PanelKind::Day).is_some() {
             self.day_key(event);
             return;
         }
         if self.panel_index(PanelKind::Dashboard).is_some() {
-            if event.keysym == Keysym::Escape {
-                self.close_panel(PanelKind::Dashboard);
-            }
-            return;
+            return self.panel_keys(PanelKind::Dashboard, event);
         }
         if self.popup.is_none() {
             return;
@@ -1221,25 +1260,38 @@ impl App {
     }
 }
 
+/// Whether the keyboard's ring goes round a piece: the keyboard is on it.
+fn ringed(p: &Piece, focus: Option<&str>) -> bool {
+    focus == Some(p.key.as_str()) && !p.lift
+}
+
 /// A panel's pieces, painted with only what changed since last time painted again; the same as
 /// the bar, over an optional background.
 pub(super) fn render_panel(surf: &mut Surf, pieces: Vec<Piece>, painter: &mut Painter, t: &Theme, background: Option<Rgba>, rise: f32) -> Option<Damage> {
     let hovered = surf.hovered.clone();
     let pressed = surf.pressed.clone();
+    let focus = surf.focus.clone();
     let appear = surf.anim.value_from("panel.appear", 0.0, 1.0, t.normal, Ease::OutCubic);
     let shift = (1.0 - appear) * rise;
     let looks: Vec<(f32, f32)> = pieces
         .iter()
         .map(|p| {
             let on = hovered.as_deref() == Some(p.key.as_str());
+            let pressing = pressed.as_deref() == Some(p.key.as_str());
             let lift = if p.lift {
                 let target = 1.0;
                 surf.anim.value(&format!("{}.lift", p.key), target, t.fast, Ease::Expressive)
+            } else if super::dips(p) {
+                surf.anim.value(&format!("{}.press", p.key), if pressing { super::DIP } else { 1.0 }, t.fast * 0.6, Ease::OutCubic)
             } else {
                 1.0
             };
-            let pressing = pressed.as_deref() == Some(p.key.as_str());
-            let glow = if p.highlight || p.lift { surf.anim.value(&format!("{}.hl", p.key), if pressing { 1.6 } else if on { 1.0 } else { 0.0 }, t.fast, Ease::OutCubic) } else { 0.0 };
+            // The pointer's place lights; the keyboard's is ringed (`ringed`)
+            let glow = if p.highlight || p.lift {
+                surf.anim.value(&format!("{}.hl", p.key), if pressing { 1.6 } else if on { 1.0 } else { 0.0 }, t.fast, Ease::OutCubic)
+            } else {
+                0.0
+            };
             (lift, glow)
         })
         .collect();
@@ -1252,11 +1304,12 @@ pub(super) fn render_panel(surf: &mut Surf, pieces: Vec<Piece>, painter: &mut Pa
         .zip(&looks)
         .map(|(p, (lift, glow))| {
             let mut bounds = bounds(p, *lift, shift, scale);
-            if p.highlight {
+            if p.highlight || ringed(p, focus.as_deref()) {
                 let grow = (8.0 * scale).ceil() as i32;
                 bounds = (bounds.0 - grow, bounds.1 - grow, bounds.2 + grow * 2, bounds.3 + grow * 2);
             }
-            Entry { key: p.key.clone(), hash: p.content_hash(scale) ^ (glow * 64.0) as u64, bounds, look: (lift.to_bits(), (p.opacity * appear).to_bits()) }
+            let ring = if ringed(p, focus.as_deref()) { 1 << 40 } else { 0 };
+            Entry { key: p.key.clone(), hash: p.content_hash(scale) ^ (glow * 64.0) as u64 ^ ring, bounds, look: (lift.to_bits(), (p.opacity * appear).to_bits()) }
         })
         .collect();
 
@@ -1315,6 +1368,11 @@ pub(super) fn render_panel(surf: &mut Surf, pieces: Vec<Piece>, painter: &mut Pa
             painter.draw(&mut patch, t, &[prim], -origin.0 / scale, -origin.1 / scale, scale);
         }
         compose(&mut patch, painter, surf.id, piece, t, scale, *lift, appear, shift, origin);
+        if ringed(piece, focus.as_deref()) {
+            let r = (piece.h / 2.0).min(t.radius) + 3.0;
+            let ring = crate::widgets::outline(piece.x - 3.0, piece.y - 3.0 + shift, piece.w + 6.0, piece.h + 6.0, r, 2.0, t.primary);
+            painter.draw(&mut patch, t, &[ring], -origin.0 / scale, -origin.1 / scale, scale);
+        }
     }
     let mut canvas = match surf.last.take() {
         Some(last) if region != full => last.canvas,
@@ -1333,7 +1391,8 @@ pub(super) fn render_panel(surf: &mut Surf, pieces: Vec<Piece>, painter: &mut Pa
 
 /// A panel drawn into a picture with no compositor, for `--snapshot --panel`.
 #[allow(clippy::too_many_arguments)]
-pub fn preview(what: &str, query: &str, theme: &Theme, painter: &mut Painter, model: &Model, config: &Config, w: f32, h: f32, scale: f32) -> Option<Pixmap> {
+/// `focus` puts the keyboard on a piece, `hover` the pointer.
+pub fn preview(what: &str, query: &str, theme: &Theme, painter: &mut Painter, model: &Model, config: &Config, w: f32, h: f32, scale: f32, focus: Option<&str>, hover: Option<&str>) -> Option<Pixmap> {
     let m = POPUP_MARGIN;
     let (mut surf, pieces, background) = match what {
         "launcher" => {
@@ -1407,7 +1466,8 @@ pub fn preview(what: &str, query: &str, theme: &Theme, painter: &mut Painter, mo
         }
         "dashboard" => {
             let dashboard = crate::dashboard::Dashboard::new();
-            let pieces = dashboard.build(model, theme, &mut painter.text, w, 8.0);
+            // The query: a piece to stand on (dash.proc.0 shows that row's End)
+            let pieces = dashboard.build(model, theme, &mut painter.text, w, 8.0, Some(query).filter(|q| !q.is_empty()));
             (Surf::offscreen(w, h, scale), pieces, None)
         }
         "clipboard" => {
@@ -1619,6 +1679,10 @@ pub fn preview(what: &str, query: &str, theme: &Theme, painter: &mut Painter, mo
         }
         _ => return None,
     };
+    surf.focus_for_snapshot(focus.map(String::from));
+    if hover.is_some() {
+        surf.hover_for_snapshot(hover.map(String::from));
+    }
     for _ in 0..2 {
         surf.begin_frame();
         render_panel(&mut surf, pieces.clone(), painter, theme, background, 0.0);

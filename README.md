@@ -124,14 +124,16 @@ screenshots; session (the last three choices ask twice); traffic; keyboard layou
 notifications; privacy; and every tray app's own menu.
 
 Every menu works from the keyboard: arrows, Tab, Home/End and Page Up/Down move, Enter
-activates, ← → nudge sliders and change months, Esc closes.
+activates, ← → nudge sliders and change months, Esc closes. A menu opened by a keybind closes
+with a click anywhere beside it, like one opened by a click.
 
 ## Control centre
 
 The top-right corner, Mod+A, or `asterism msg control` (pictured at the top of this page):
 quick tiles (Wi-Fi, VPN, Bluetooth, do not disturb, stay awake, microphone, power profile,
 night light, wallpaper, settings), volume and brightness, now playing, notifications grouped by
-app, and lock, sleep, log out, restart and shut down.
+app, and lock, sleep, log out, restart and shut down. The arrows and Tab move a ring from one
+control to the next, Enter or Space uses it.
 
 ## Your day
 
@@ -150,6 +152,7 @@ with `[day] folder`.
 ## Launcher
 
 The apps button, Mod+Space, or `asterism msg launcher`: your apps in a paged grid, with search.
+The apps you open most sit in a row of their own at the top; the rest follow, A to Z.
 
 <p align="center"><img src="screenshots/readme/launcher.png" alt="The launcher: a search field over a grid of apps"></p>
 
@@ -305,7 +308,10 @@ Its app id is `asterism-settings`, for window rules (to open it floating, for in
 ## Dashboard
 
 Click the CPU or memory ring, or `asterism msg dashboard`: graphs of processor, memory, graphics
-and network, how full each disk is, and what's running, with *End* for your own processes.
+and network, how full each disk is, and what's running. Click the *CPU* or *Memory* heading
+to sort by it; *End* shows on the row under the pointer (or the keyboard's ring) and
+asks twice, for your own processes only. The arrows and Tab move through it as in the control
+centre.
 
 <p align="center"><img src="screenshots/readme/dashboard.png" alt="The dashboard: graphs, disks and running processes"></p>
 

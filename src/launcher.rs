@@ -361,6 +361,9 @@ pub struct Launcher {
     /// How the grid last fell: columns across, and apps on a page.
     pub columns: usize,
     pub per_page: usize,
+    /// With nothing typed, the first hits are the apps you open most, on a row of their own
+    /// (the rest of it left empty); 0 otherwise.
+    pub frequent: usize,
 }
 
 fn counts_path() -> PathBuf {
@@ -416,7 +419,7 @@ fn closeness(text: &str, query: &str) -> i32 {
 impl Launcher {
     pub fn new() -> Self {
         let counts = std::fs::read_to_string(counts_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        Self { apps: Apps::default(), query: String::new(), selected: 0, hits: Vec::new(), counts, columns: 6, per_page: 24 }
+        Self { apps: Apps::default(), query: String::new(), selected: 0, hits: Vec::new(), counts, columns: 6, per_page: 24, frequent: 0 }
     }
 
     pub fn open(&mut self) {
@@ -427,6 +430,7 @@ impl Launcher {
 
     pub fn search(&mut self) {
         self.selected = 0;
+        self.frequent = 0;
         let query = self.query.trim().to_lowercase();
         let mut hits = Vec::new();
         // >ssh: the hosts you know, narrowed by what follows
@@ -479,6 +483,14 @@ impl Launcher {
             hits.push(Hit::Maths(maths, format_number(value)));
         }
         let used = |id: &str| self.counts.get(id).copied().unwrap_or(0);
+        // Nothing asked: the apps you open most lead, on a row of their own
+        if query.is_empty() {
+            let mut top: Vec<usize> = (0..self.apps.entries.len()).filter(|&i| used(&self.apps.entries[i].id) > 0).collect();
+            top.sort_by(|&a, &b| used(&self.apps.entries[b].id).cmp(&used(&self.apps.entries[a].id)).then(a.cmp(&b)));
+            top.truncate(self.columns.min(FREQUENT_MAX));
+            self.frequent = top.len();
+            hits.extend(top.into_iter().map(Hit::App));
+        }
         let mut scored: Vec<(i32, usize)> = self
             .apps
             .entries
@@ -531,13 +543,47 @@ impl Launcher {
         self.search();
     }
 
-    /// Moves the choice: one step wraps round the ends, bigger ones (a row, a page) stop there.
+    /// Empty places after the most-used row, so the rest start on a row of their own.
+    fn gap(&self) -> usize {
+        if self.frequent > 0 { self.columns.saturating_sub(self.frequent) } else { 0 }
+    }
+
+    /// Where a hit sits in the grid, counting places across and down from the first page.
+    pub fn slot_of(&self, index: usize) -> usize {
+        if index < self.frequent { index } else { index + self.gap() }
+    }
+
+    /// The hit in a place: the nearest one before it when the place is one of the empty ones.
+    fn hit_at(&self, slot: usize) -> usize {
+        let index = if slot < self.frequent {
+            slot
+        } else if slot < self.frequent + self.gap() {
+            self.frequent.saturating_sub(1)
+        } else {
+            slot - self.gap()
+        };
+        index.min(self.hits.len().saturating_sub(1))
+    }
+
+    /// The first hit on a page.
+    fn first_on_page(&self, page: usize) -> usize {
+        (0..self.hits.len()).find(|&i| self.slot_of(i) >= page * self.per_page).unwrap_or(0)
+    }
+
+    /// Moves the choice: one step wraps round the ends, bigger ones (a row, a page) go by places
+    /// in the grid, so up and down keep the column, and stop at the ends.
     pub fn step(&mut self, by: i32) {
         if self.hits.is_empty() {
             return;
         }
         let count = self.hits.len() as i32;
-        self.selected = if by.abs() == 1 { (self.selected as i32 + by).rem_euclid(count) } else { (self.selected as i32 + by).clamp(0, count - 1) } as usize;
+        if by.abs() == 1 {
+            self.selected = (self.selected as i32 + by).rem_euclid(count) as usize;
+            return;
+        }
+        let last = self.slot_of(self.hits.len() - 1) as i32;
+        let slot = (self.slot_of(self.selected) as i32 + by).clamp(0, last);
+        self.selected = self.hit_at(slot as usize);
     }
 
     /// Opens what was chosen. Returns whether the launcher's done.
@@ -652,6 +698,10 @@ const MIN_CELL_W: f32 = 144.0;
 const CELL_H: f32 = 128.0;
 const ICON: f32 = 64.0;
 const FIELD_H: f32 = 48.0;
+/// The most a "most used" row holds, whatever the width.
+const FREQUENT_MAX: usize = 8;
+/// Room for a group's small capital label over its row.
+const LABEL_H: f32 = 38.0;
 
 pub struct View<'a> {
     pub theme: &'a Theme,
@@ -696,19 +746,60 @@ impl Launcher {
         field.blocks = true;
         pieces.push(field);
 
+        // A word on what else it does, just under the field where the eye already is
+        let hint = if matches!(self.hits.first(), Some(Hit::Emoji(..))) {
+            "Enter copies the emoji · Esc closes"
+        } else {
+            "= maths   ·   > a command   ·   >ssh a host   ·   :emoji   ·   ? the web"
+        };
+        let font = Font::new(t.text - 2.0);
+        let (hw, hh) = view.text.measure(hint, font);
+        let mut footer = Piece::new("launcher.footer", hw, hh);
+        footer.prims.push(Prim::Text { x: 0.0, y: 0.0, text: hint.into(), font, color: t.color_soft.alpha(0.6) });
+        footer.x = ((view.w - hw) / 2.0).round();
+        footer.y = (fy + FIELD_H + 12.0).round();
+        pieces.push(footer);
+
         // How the grid falls on this screen
-        let top = fy + FIELD_H + 36.0;
-        let bottom = view.h - 72.0;
+        let top = fy + FIELD_H + 44.0;
+        let bottom = view.h - 56.0;
         let span = (view.w * SPAN).round();
         let columns = ((span / MIN_CELL_W).floor() as usize).max(2);
         let cell_w = span / columns as f32;
-        let rows = (((bottom - top) / CELL_H).floor() as usize).max(1);
-        self.columns = columns;
+        if columns != self.columns {
+            // The most-used row is as long as a row: made again for this width
+            self.columns = columns;
+            if self.query.is_empty() {
+                self.search();
+            }
+        }
+        let labelled = self.frequent > 0;
+        let rows = (((bottom - top - if labelled { LABEL_H * 2.0 } else { 0.0 }) / CELL_H).floor() as usize).max(2);
         self.per_page = columns * rows;
         let per_page = self.per_page;
-        let pages = self.hits.len().div_ceil(per_page).max(1);
-        let page = (self.selected / per_page).min(pages - 1);
+        let gap = self.gap();
+        let pages = (self.hits.len() + gap).div_ceil(per_page).max(1);
+        let page = (self.slot_of(self.selected) / per_page).min(pages - 1);
         let left = ((view.w - span) / 2.0).round();
+        // Each row's top: on the first page the two groups have their labels over them
+        let row_y = |row: usize| -> f32 {
+            match (labelled && page == 0, row) {
+                (true, 0) => top + LABEL_H,
+                (true, _) => top + LABEL_H * 2.0 + row as f32 * CELL_H,
+                _ => top + row as f32 * CELL_H,
+            }
+        };
+        if labelled && page == 0 {
+            let font = Font::new(t.text - 2.0).weight(600).spacing(1.0);
+            for (row, text) in [(0usize, "MOST USED"), (1, "ALL APPS")] {
+                let (lw, lh) = view.text.measure(text, font);
+                let mut label = Piece::new(format!("launcher.label.{row}"), lw, lh);
+                label.prims.push(Prim::Text { x: 0.0, y: 0.0, text: text.into(), font, color: t.primary });
+                label.x = left + 6.0;
+                label.y = (row_y(row) - lh - 8.0).round();
+                pieces.push(label);
+            }
+        }
 
         let name_font = Font::new(t.text).weight(500);
         let small = Font::new(t.text - 2.0);
@@ -716,7 +807,9 @@ impl Launcher {
         // A cell is drawn 6px in from its place each side, so the hover layer (which reaches 6px
         // out) and the chosen one's tint fill the place exactly
         let (pw, ph) = (cell_w - 12.0, CELL_H - 8.0);
-        for (slot, (index, hit)) in self.hits.iter().enumerate().skip(page * per_page).take(per_page).enumerate() {
+        let shown: Vec<(usize, usize)> = (0..self.hits.len()).map(|i| (i, self.slot_of(i))).filter(|(_, s)| s / per_page == page).map(|(i, s)| (i, s % per_page)).collect();
+        for (index, slot) in shown {
+            let hit = &self.hits[index];
             let mut cell = Piece::new(format!("launcher.cell.{slot}"), pw, ph);
             if index == self.selected {
                 cell.prims.push(Prim::Rect { x: -6.0, y: 0.0, w: pw + 12.0, h: ph, radius: 12.0, color: t.secondary_container.alpha(0.75) });
@@ -781,7 +874,7 @@ impl Launcher {
             cell.actions.up = Some(Action::Move(-(per_page as i32)));
             cell.actions.down = Some(Action::Move(per_page as i32));
             cell.x = (left + (slot % columns) as f32 * cell_w + 6.0).round();
-            cell.y = top + (slot / columns) as f32 * CELL_H + 4.0;
+            cell.y = row_y(slot / columns) + 4.0;
             pieces.push(cell);
         }
         if self.hits.is_empty() {
@@ -814,7 +907,7 @@ impl Launcher {
                 if here {
                     dot.prims.push(Prim::Ring { cx, cy, r: r + 3.2, width: 1.2, value: 1.0, color: t.primary.alpha(0.5) });
                 }
-                let jump = (p * per_page) as i32 - self.selected as i32;
+                let jump = self.slot_of(self.first_on_page(p)) as i32 - self.slot_of(self.selected) as i32;
                 dot.actions.left = (!here).then_some(Action::Move(jump));
                 dot.actions.up = Some(Action::Move(-(per_page as i32)));
                 dot.actions.down = Some(Action::Move(per_page as i32));
@@ -824,20 +917,6 @@ impl Launcher {
                 pieces.push(dot);
             }
         }
-
-        // A word on what else it does
-        let hint = if matches!(self.hits.first(), Some(Hit::Emoji(..))) {
-            "Enter copies the emoji · Esc closes"
-        } else {
-            "Type to search · = maths · > a command · >ssh a host · :emoji · ? the web · Esc closes"
-        };
-        let font = Font::new(t.text - 2.0);
-        let (hw, hh) = view.text.measure(hint, font);
-        let mut footer = Piece::new("launcher.footer", hw, hh);
-        footer.prims.push(Prim::Text { x: 0.0, y: 0.0, text: hint.into(), font, color: t.color_soft.alpha(0.6) });
-        footer.x = ((view.w - hw) / 2.0).round();
-        footer.y = (view.h - 22.0 - hh).round();
-        pieces.push(footer);
         pieces
     }
 }
@@ -881,6 +960,38 @@ mod tests {
         assert!(launcher.hits.len() > 1500);
         let config = "Host work\n  HostName 10.0.0.2\nHost *.lan !bad pi nas\nhost work\nMatch all\n";
         assert_eq!(ssh_hosts(config), ["work", "pi", "nas"]);
+    }
+
+    #[test]
+    fn the_most_used_row_stands_alone_and_keys_keep_their_column() {
+        let mut launcher = Launcher::new();
+        launcher.counts = HashMap::from([("c".to_string(), 5), ("a".to_string(), 2)]);
+        let app = |id: &str| Entry { id: id.into(), name: id.to_uppercase(), ..Default::default() };
+        launcher.apps.entries = ["a", "b", "c", "d", "e", "f", "g"].map(app).to_vec();
+        launcher.columns = 4;
+        launcher.per_page = 12;
+        launcher.search();
+        // C (5) then A (2) on their own row; then every app, alphabetically, from the next row
+        assert_eq!(launcher.frequent, 2);
+        assert!(matches!(launcher.hits[..3], [Hit::App(2), Hit::App(0), Hit::App(0)]));
+        assert_eq!(launcher.slot_of(1), 1);
+        assert_eq!(launcher.slot_of(2), 4);
+        // Down from A (second column) lands on B, below it; up from D (fourth column) on A,
+        // the nearest before the empty places
+        launcher.selected = 1;
+        launcher.step(4);
+        assert!(matches!(launcher.hits[launcher.selected], Hit::App(1)));
+        launcher.selected = 5;
+        launcher.step(-4);
+        assert_eq!(launcher.selected, 1);
+        // Past the end stops at the last
+        launcher.step(400);
+        assert_eq!(launcher.selected, launcher.hits.len() - 1);
+        // Typing: no row of its own
+        launcher.query = "b".into();
+        launcher.search();
+        assert_eq!(launcher.frequent, 0);
+        assert_eq!(launcher.slot_of(0), 0);
     }
 
     #[test]

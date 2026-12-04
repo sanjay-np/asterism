@@ -428,7 +428,7 @@ fn edge(v: &View<'_>, size: (f32, f32), editing: bool) -> Option<Piece> {
 }
 
 /// A rounded rectangle's outline, as a line.
-fn outline(x: f32, y: f32, w: f32, h: f32, r: f32, width: f32, color: crate::theme::Rgba) -> Prim {
+pub fn outline(x: f32, y: f32, w: f32, h: f32, r: f32, width: f32, color: crate::theme::Rgba) -> Prim {
     let mut points = Vec::with_capacity(40);
     let corners = [(x + w - r, y + r, -90.0f32), (x + w - r, y + h - r, 0.0), (x + r, y + h - r, 90.0), (x + r, y + r, 180.0)];
     for (cx, cy, start) in corners {

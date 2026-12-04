@@ -457,14 +457,28 @@ impl Picker {
         // How the grid falls: places stretch to fill the span, thumbnails keep 16:10
         let grid_top = bar_y + FIELD_H + 20.0;
         let bottom = dots_y - 4.0;
-        let columns = ((span / MIN_CELL_W).floor() as usize).max(1);
-        let cell_w = span / columns as f32;
-        let thumb_w = cell_w - 28.0;
-        let thumb_h = (thumb_w * THUMB_H as f32 / THUMB_W as f32).round();
         let name_font = Font::new(t.text - 1.0);
         let (_, nh) = view.text.measure("Ag", name_font);
-        let cell_h = 14.0 + thumb_h + 8.0 + nh + 12.0;
-        let rows = (((bottom - grid_top) / cell_h).floor() as usize).max(1);
+        // The widest places that fit, or a column or two more when smaller ones fill the
+        // height better (on 16:10, five across left a fifth of the screen empty under the grid)
+        let fit = |columns: usize| {
+            let cell_w = span / columns as f32;
+            let thumb_h = ((cell_w - 28.0) * THUMB_H as f32 / THUMB_W as f32).round();
+            let cell_h = 14.0 + thumb_h + 8.0 + nh + 12.0;
+            let rows = (((bottom - grid_top) / cell_h).floor() as usize).max(1);
+            (columns, cell_w, thumb_h, cell_h, rows)
+        };
+        let widest = ((span / MIN_CELL_W).floor() as usize).max(1);
+        let filled = |f: &(usize, f32, f32, f32, usize)| f.4 as f32 * f.3 / (bottom - grid_top).max(1.0);
+        let (columns, cell_w, thumb_h, cell_h, rows) = (widest..=widest + 2)
+            .map(fit)
+            .filter(|f| f.0 == widest || f.1 >= MIN_CELL_W * 0.75)
+            .fold(None, |best: Option<(usize, f32, f32, f32, usize)>, f| match best {
+                Some(b) if filled(&b) + 0.05 >= filled(&f) => Some(b),
+                _ => Some(f),
+            })
+            .unwrap_or_else(|| fit(widest));
+        let thumb_w = cell_w - 28.0;
         self.columns = columns;
         self.per_page = columns * rows;
         let per_page = self.per_page;

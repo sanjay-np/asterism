@@ -145,6 +145,7 @@ pub async fn run(out: Out, mut commands: tokio::sync::mpsc::UnboundedReceiver<cr
     let mut round = 0u32;
 
     loop {
+        let mut look_now = false;
         tokio::select! {
             _ = ticker.tick() => {}
             command = commands.recv() => {
@@ -155,6 +156,16 @@ pub async fn run(out: Out, mut commands: tokio::sync::mpsc::UnboundedReceiver<cr
                         last_total = None;
                         if !on {
                             out.send(Update::Processes(Vec::new()));
+                        } else {
+                            // A CPU share needs two looks: one now, the next in half a second,
+                            // so the list opens with real figures instead of 0 % for a round
+                            let stat = tokio::fs::read_to_string("/proc/stat").await.unwrap_or_default();
+                            last_total = stat.lines().next().map(|l| l.split_whitespace().skip(1).filter_map(|v| v.parse::<u64>().ok()).sum());
+                            let now = tokio::task::spawn_blocking(processes).await.unwrap_or_default();
+                            last_ticks = now.iter().map(|(pid, _, ticks, ..)| (*pid, *ticks)).collect();
+                            tokio::time::sleep(Duration::from_millis(500)).await;
+                            ticker.reset();
+                            look_now = true;
                         }
                     }
                     Some(crate::model::Command::EndProcess(pid)) => {
@@ -167,7 +178,9 @@ pub async fn run(out: Out, mut commands: tokio::sync::mpsc::UnboundedReceiver<cr
                     Some(_) => {}
                     None => return,
                 }
-                continue;
+                if !look_now {
+                    continue;
+                }
             }
         }
         let stat = tokio::fs::read_to_string("/proc/stat").await.unwrap_or_default();

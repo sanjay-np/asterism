@@ -68,7 +68,8 @@ impl Dashboard {
         Self { sort: Sort::Cpu, armed: None }
     }
 
-    pub fn build(&self, model: &Model, t: &Theme, text: &mut Text, w: f32, top: f32) -> Vec<Piece> {
+    /// `near` is the piece under the pointer or the keyboard: its row shows the End button.
+    pub fn build(&self, model: &Model, t: &Theme, text: &mut Text, w: f32, top: f32, near: Option<&str>) -> Vec<Piece> {
         let m = &model.machine;
         let cw = 1000f32.min(w - 32.0);
         let x0 = ((w - cw) / 2.0).round();
@@ -164,30 +165,32 @@ impl Dashboard {
         header.x = x0 + PAD;
         header.y = y;
         pieces.push(header);
-        // Sort: two small pills at the right
-        let mut px = x0 + PAD + inner;
-        for (key, label, sort) in [("dash.sort.memory", "Memory", Sort::Memory), ("dash.sort.cpu", "CPU", Sort::Cpu)] {
-            let font = Font::new(t.text - 2.0).weight(500);
-            let (lw, lh) = text.measure(label, font);
-            let (bw, bh) = (lw + 22.0, 26.0);
-            px -= bw;
-            let mut pill = Piece::new(key, bw, bh);
-            let on = self.sort == sort;
-            if on {
-                pill.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: bw, h: bh, radius: bh / 2.0, color: t.secondary_container });
-            } else {
-                pill.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: bw, h: bh, radius: bh / 2.0, color: t.hairline() });
-                pill.prims.push(Prim::Rect { x: 1.0, y: 1.0, w: bw - 2.0, h: bh - 2.0, radius: bh / 2.0 - 1.0, color: t.card_deep });
-            }
-            pill.prims.push(Prim::Text { x: 11.0, y: ((bh - lh) / 2.0).round(), text: label.into(), font, color: if on { t.on_secondary_container } else { t.color_text } });
-            pill.highlight = true;
-            pill.actions.left = Some(Action::DashSort(sort == Sort::Memory));
-            pill.x = px;
-            pill.y = y + 2.0;
-            pieces.push(pill);
-            px -= 8.0;
-        }
         y += 36.0;
+        let row_h = 34.0;
+        let name_font = Font::new(t.text - 1.0);
+        let figure = Font::new(t.text - 1.0).tnum();
+        let (col_cpu, col_mem) = (inner * 0.62, inner * 0.80);
+        let heading = Font::new(t.text - 2.0).weight(500);
+        // The columns' names over their figures; CPU and Memory sort the list, the one in use
+        // underlined
+        for (word, right, sort) in [("Name", None, None), ("CPU", Some(col_cpu), Some(Sort::Cpu)), ("Memory", Some(col_mem), Some(Sort::Memory))] {
+            let (ww, wh) = text.measure(word, heading);
+            let lit = sort == Some(self.sort);
+            let mut column = Piece::new(format!("dash.column.{}", word.to_lowercase()), ww, 22.0);
+            column.prims.push(Prim::Text { x: 0.0, y: 2.0, text: word.into(), font: heading, color: if lit { t.color_text } else { t.color_soft } });
+            if lit {
+                column.prims.push(Prim::Rect { x: 0.0, y: wh + 4.0, w: ww, h: 2.0, radius: 1.0, color: t.primary });
+            }
+            if let Some(sort) = sort {
+                column.actions.left = Some(Action::DashSort(sort == Sort::Memory));
+                column.label = Some(format!("Biggest {} first", if sort == Sort::Cpu { "CPU share" } else { "memory" }));
+                column.highlight = true;
+            }
+            column.x = x0 + PAD + right.map_or(0.0, |r| r - ww);
+            column.y = y;
+            pieces.push(column);
+        }
+        y += 28.0;
         let list = ranked(&model.processes, self.sort);
         if list.is_empty() {
             let mut wait = Piece::new("dash.procs.wait", inner, 30.0);
@@ -197,9 +200,6 @@ impl Dashboard {
             pieces.push(wait);
             y += 30.0;
         }
-        let row_h = 34.0;
-        let name_font = Font::new(t.text - 1.0);
-        let figure = Font::new(t.text - 1.0).tnum();
         for (i, p) in list.iter().enumerate() {
             let mut row = Piece::new(format!("dash.proc.{i}"), inner, row_h);
             if i % 2 == 0 {
@@ -213,17 +213,17 @@ impl Dashboard {
             let memory = size(p.memory_kib * 1024);
             let (cw1, _) = text.measure(&cpu, figure);
             let (mw, _) = text.measure(&memory, figure);
-            let col_cpu = inner * 0.62;
-            let col_mem = inner * 0.80;
             row.prims.push(Prim::Text { x: col_cpu - cw1, y: ty, text: cpu, font: figure, color: if self.sort == Sort::Cpu { t.color_text } else { t.color_soft } });
             row.prims.push(Prim::Text { x: col_mem - mw, y: ty, text: memory, font: figure, color: if self.sort == Sort::Memory { t.color_text } else { t.color_soft } });
             row.highlight = true;
             row.x = x0 + PAD;
             row.y = y;
             pieces.push(row);
-            // End: only yours; a first click arms it, a second ends it
-            if endable(p) {
-                let armed = self.armed == Some(p.pid);
+            // End: only yours, and only on the row you're on (or one already asked about), so
+            // ten buttons don't shout down the list; a first click arms it, a second ends it
+            let armed = self.armed == Some(p.pid);
+            let here = near.is_some_and(|k| k == format!("dash.proc.{i}") || k == format!("dash.end.{i}"));
+            if endable(p) && (here || armed) {
                 let label = if armed { "End it?" } else { "End" };
                 let font = Font::new(t.text - 2.0).weight(500);
                 let (lw, lh) = text.measure(label, font);

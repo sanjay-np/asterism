@@ -422,7 +422,7 @@ impl Ctx<'_> {
                     let accent = if hot { t.warn } else { t.primary };
                     let ring = t.icon + 6.0;
                     let font = Font::new(t.text).tnum();
-                    let label = if name == "temperature" { format!("{}°", machine.temperature.round()) } else { format!("{}%", (value * 100.0).round()) };
+                    let label = if name == "temperature" { format!("{}°C", machine.temperature.round()) } else { format!("{}%", (value * 100.0).round()) };
                     let (tw, th) = if self.config.percent { self.text.measure(&label, font) } else { (0.0, 0.0) };
                     let w = ring + if self.config.percent { 6.0 + tw } else { 0.0 };
                     let h = ring.max(th);
@@ -803,10 +803,20 @@ impl Ctx<'_> {
     }
 
 fn region(&mut self, names: &[String]) -> (Vec<(String, Module)>, f32) {
-        let t = self.theme;
         let modules: Vec<(String, Module)> = names.iter().filter_map(|name| self.module(name).map(|m| (name.clone(), m))).collect();
-        let total = modules.iter().map(|(_, m)| m.width()).sum::<f32>() + t.spacing * (modules.len() as f32 - 1.0).max(0.0);
+        let total = modules.iter().map(|(_, m)| m.width()).sum::<f32>() + self.between() * (modules.len() as f32 - 1.0).max(0.0);
         (modules, total)
+    }
+
+    /// Whether items are parted by a short hairline, so groups of icons read as groups: not
+    /// while arranging, where each item has its own tint instead.
+    fn divided(&self) -> bool {
+        !self.arrange.is_some_and(|a| a.mode)
+    }
+
+    /// The room between two items: the spacing, or twice it with the hairline in the middle.
+    fn between(&self) -> f32 {
+        if self.divided() { self.theme.spacing * 2.0 + 1.0 } else { self.theme.spacing }
     }
 
     /// Arrange mode's Done, at the end of the right part.
@@ -870,7 +880,15 @@ fn region(&mut self, names: &[String]) -> (Vec<(String, Module)>, f32) {
             layout.regions.push((x, x + total));
             for (m, (name, module)) in modules.into_iter().enumerate() {
                 if m > 0 {
-                    x += t.spacing;
+                    if self.divided() {
+                        let h = (t.bar_height * 0.38).round().max(8.0);
+                        let mut line = Piece::new(format!("divider.{part}.{m}"), 1.0, h);
+                        line.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: 1.0, h, radius: 0.5, color: t.outline_variant });
+                        line.x = (x + t.spacing).round();
+                        line.y = (middle - h / 2.0).round();
+                        layout.pieces.push(line);
+                    }
+                    x += self.between();
                 }
                 let (x0, width) = (x, module.width());
                 let item = name != "@done";

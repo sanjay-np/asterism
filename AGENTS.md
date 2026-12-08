@@ -118,7 +118,7 @@ history (etea-bar) was removed on request; keep the ETEA Shell credit in the REA
 cargo build --release
 ./target/release/asterism                       # run the shell (refuses if one already runs)
 ./target/release/asterism msg help              # drive the running shell
-cargo test --release                            # 129 tests (+3 opt-in, --ignored), see below
+cargo test --release                            # 130 tests (+3 opt-in, --ignored), see below
 ASTERISM_WRITE_LOGO=1 cargo test --release logo # rewrite assets/logo/asterism.svg from src/logo.rs
 ASTERISM_SOUNDS=dir cargo test --release write_samples -- --ignored   # the pet's sounds as WAVs
 cargo test --release pet::tests::frame_cost -- --ignored --nocapture  # what a pet frame costs
@@ -525,7 +525,7 @@ with a test in `ipc::tests`.
   panel must call `Painter::forget_surface` (each panel opening is a new surface id). Thumbnail
   decoding is limited to 3 at a time (semaphore in `services::run`).
 
-### Tests (129, +3 opt-in)
+### Tests (130, +3 opt-in)
 
 Added 2026-12-04 (UI round): `launcher::the_most_used_row_stands_alone_and_keys_keep_their_column`,
 `ui::focus_tests::the_keyboard_walks_a_grid_and_a_list`.
@@ -675,6 +675,67 @@ beside it closed it (and the catcher), one on the bar's volume opened the sound 
 press and the fade by eye (the nested window got few frames); a Mod+N menu closed by a click
 on their screen (and on the HDMI monitor); the launcher's top row with their own counts.
 Installed and restarted on the user's machine the same day.
+
+Fixed after the user's screenshot the same day (the control centre's session row): the five
+buttons were opaque `container_high` discs, grey on the frosted card, jammed 4 px under the
+divider, and `lift` pieces (the bar's style), so in a panel their hover was a 52×40 rounded
+rectangle and the keyboard ring skipped them. Now a hairline ring (`widgets::outline`, nothing
+inside; armed: `error_container`), `highlight`, `SESSION_GAP` 8 px under the divider. In
+`render_panel`, square pieces get a round hover layer and a round ring; the ring no longer
+skips `lift` pieces (the music buttons, Clear all, which is now as wide as its words), and
+short pieces (< 28 px) get 6 px at the ring's ends. Checked by snapshot at 1×.
+
+**Corners** (the same day, the user with two screenshots, the control centre and the calendar:
+"make these less rounded and others to where panel opens"): top-level `corners` = rounded (16,
+default) | small (8) | square (0) → `Theme::radius` (`theme::corner_radius`, `corners_name`).
+`Theme::round(r)` scales a radius drawn for the usual 16 (`r × radius / 16`); every box in
+menus and panels uses it: cards (menus, control centre, day, dashboard, toasts 18, password
+cards 22, the frame's drawers 14, the picker's folder list), tiles, hover layers (panels 12,
+menus 10), notes and text fields, album art and pictures, graph boxes, overview cards, picker
+thumbnails, clipboard rows, Settings' arrange columns and galleries (its cards already used
+`t.radius`). Circles and pills (discs, pill buttons, the OSD, chips, calendar days) stay round;
+desktop widgets and the dock keep their own (the dock's "rounded" is `t.radius`, so it follows).
+`outlined` clamps its inner radius at 0. Settings → Look → Shape → Corners. Set to "small" in
+the user's config at their request. Test `corners_round_every_box_alike`; snapshots of the
+control centre (rounded vs small, square), calendar, toasts, day, dashboard, polkit card.
+
+**The dock and widgets' corners; the dock's hiding like the Mac's** (the same day, the user: "make
+the dock and widgets less rounded too, also check the dock auto hide too it's not working
+perfectly like mac os doc"):
+
+- Widgets follow `corners`: `widgets::card` (20 → `t.round(20)`), `card_radius(kind, t)` (the
+  blur's shape; tested at small = 10), the note's paper, album art and photos, the editor's
+  frames (`t.round(20) + 6`). The dock keeps its own `[dock] corners` (the user's: small, 6 px)
+  but its inner shapes now follow it (`Geometry::roundness` = card radius / 16, pill 1): the
+  hover square, the initial's tile, the name (min(h/2, card radius); a pill only with "pill").
+- **Hiding**: the dock came out the instant anything touched the edge's 2-px strip. Now
+  `[dock] show_delay` (200 ms, 0–1000; Settings → Dock "Comes out after"): the pointer must stay
+  on the strip that long (`dock_show_soon`, generation `DockState.show_gen`, a leave cancels), so
+  brushing past doesn't bring it, as with the Mac's `autohide-delay`. `hide_delay` default 450 →
+  300 (the user's config has none). The slide is solid (no fade; the blur follows the card all
+  the way) and eases out coming up, in (`Ease::InCubic`, new) going down. Trace logs: `dock
+  region …` (every input region set) and `pointer Enter/Leave on SURFACE` (app/mod.rs
+  `pointer_frame`).
+- Found while testing, an artefact, not a bug: in nested niri off screen, input reaches clients
+  late and in batches, but niri picks the surface under the pointer at once, so moving up from
+  the strip went to the wallpaper (the dock's new region hadn't arrived yet) and the dock went
+  down while "under" the pointer; the installed build did the same. Resting 2.5 s on the edge
+  first (several batches), edge → dock → along → off past the 24-px slack → down all worked.
+  A pause on the edge can't be timed there (Enter and Leave arrive together); a brush that came
+  and went did not bring it out.
+- **Not verified (needs the user)**: the feel of the pause and the slide on their screen.
+- Installed and restarted on the user's machine the same day (also the corners before it).
+- **Then (the user: "when dock comes from hidden, and dock is shown and loose focus, the dock
+  doesn't auto hide at all")**: the input region while out was the card + `SLACK` 24 px + the
+  room icons grow into (`lift`, 15 px at size 44) even with magnify off, so an invisible band
+  39 px tall above the card (and 24 px each side) still counted as the dock: the pointer there
+  kept it out, and clicks there (meant for the window under it) went to the dock. Now `SLACK` 6
+  and the growing room only with `magnify` (`dock_region`). Nested niri: the pointer leaving at
+  6 px above the card (surface y 47, was 19) → down. Also checked there, all hiding: up past the
+  dock, along the bottom edge then up, a click on an app then away, its right-click menu (the
+  dock stays while it's open and goes after). The apps button opens the launcher, which sends it
+  down at once (the pointer is on the launcher).
+  Installed and restarted on the user's machine the same day.
 
 ### Battery notes (2026-12-04, the user: "the battery notification doesn't work correctly, when
 there is low battery it doesn't give notification, when battery is full it should also give

@@ -387,6 +387,9 @@ pub struct DockSettings {
     pub trash: bool,
     /// Down out of sight until the pointer touches the edge; off: always up, windows kept clear of it.
     pub autohide: bool,
+    /// Milliseconds the pointer rests on the edge before it comes out (brushing past the edge
+    /// on the way to something else doesn't bring it), like the Mac's dock.
+    pub show_delay: u32,
     /// Milliseconds it stays after the pointer leaves.
     pub hide_delay: u32,
     /// Open apps that aren't pinned join the pinned ones.
@@ -405,7 +408,7 @@ pub struct DockSettings {
 
 impl Default for DockSettings {
     fn default() -> Self {
-        Self { enabled: true, pinned: Vec::new(), size: 44, magnify: true, launcher: true, trash: true, autohide: true, hide_delay: 450, running: true, corners: "rounded".into(), background: "card".into(), position: "bottom".into(), attached: false, indicator: "dots".into(), separators: true }
+        Self { enabled: true, pinned: Vec::new(), size: 44, magnify: true, launcher: true, trash: true, autohide: true, show_delay: 200, hide_delay: 300, running: true, corners: "rounded".into(), background: "card".into(), position: "bottom".into(), attached: false, indicator: "dots".into(), separators: true }
     }
 }
 
@@ -643,6 +646,9 @@ pub struct Config {
     pub frame: u32,
     /// How round the frame's inner corners are.
     pub frame_radius: u32,
+    /// How round the corners of menus, panels, pop-ups and what's in them are: "rounded" (the
+    /// usual), "small" or "square".
+    pub corners: String,
     /// The font family; "Google Sans Flex" and "Poppins" ship with the shell.
     pub font: String,
     /// The icon pack: "outline" (Material Symbols, outlined), "material" (filled) or "phosphor".
@@ -695,6 +701,7 @@ impl Default for Config {
             glow: 0.0,
             frame: 8,
             frame_radius: 22,
+            corners: "rounded".into(),
             font: "Google Sans Flex".into(),
             icons: "outline".into(),
             outputs: Vec::new(),

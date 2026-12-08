@@ -236,8 +236,8 @@ fn arrange_pieces(parts: &[Vec<String>; 3], hidden: &[String], picked: Option<&s
         // With an item picked, every other part is somewhere to send it
         let target = picked.filter(|_| picked_part != Some(p));
         let mut col = Piece::new(format!("set.part.{p}"), col_w, col_h);
-        col.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: col_w, h: col_h, radius: 14.0, color: if target.is_some() { t.primary.alpha(0.6) } else { t.hairline() } });
-        col.prims.push(Prim::Rect { x: 1.0, y: 1.0, w: col_w - 2.0, h: col_h - 2.0, radius: 13.0, color: t.surface });
+        col.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: col_w, h: col_h, radius: t.round(14.0), color: if target.is_some() { t.primary.alpha(0.6) } else { t.hairline() } });
+        col.prims.push(Prim::Rect { x: 1.0, y: 1.0, w: col_w - 2.0, h: col_h - 2.0, radius: (t.round(14.0) - 1.0).max(0.0), color: t.surface });
         let title = ["LEFT", "MIDDLE", "RIGHT"][p];
         col.prims.push(Prim::Text { x: 14.0, y: 12.0, text: title.into(), font: head_font, color: if target.is_some() { t.primary } else { t.color_soft } });
         if list.is_empty() {
@@ -422,6 +422,7 @@ fn dock_rows(c: &Config, model: &Model) -> Vec<Row> {
     list.push(row(&["dock", "position"], "Position", "The edge of the screen it sits on", choice(&[("Bottom", "bottom"), ("Top", "top"), ("Left", "left"), ("Right", "right")], &d.position)));
     list.push(row(&["dock", "autohide"], "Hide it", "Out of sight until the pointer touches the edge by it, or Mod+D; off: always out, windows kept clear of it", Control::Switch(d.autohide)));
     if d.autohide {
+        list.push(row(&["dock", "show_delay"], "Comes out after", "How long the pointer rests on the edge first, so brushing past it doesn't bring it out", Control::Stepper { value: d.show_delay as i64, min: 0, max: 1000, step: 50, unit: "ms" }));
         list.push(row(&["dock", "hide_delay"], "Stays after the pointer leaves", "", Control::Stepper { value: d.hide_delay as i64, min: 100, max: 2000, step: 50, unit: "ms" }));
     }
     list.push(row(&["dock", "running"], "Open apps", "Apps with windows open join the pinned ones, a dot for each window", Control::Switch(d.running)));
@@ -632,6 +633,8 @@ pub fn rows(page: usize, c: &Config, model: &Model, pick: &Pick) -> Vec<Row> {
                 choice(&[("Tinted", "tinted"), ("Accent", "accent"), ("Colourful", "colourful"), ("Plain", "plain")], if c.colors.bar_icons.trim().is_empty() { "tinted" } else { c.colors.bar_icons.trim() }),
             ),
             row(&["colors", "widgets"], "Desktop widgets", "The clock, headings and cards in the wallpaper's colours, or plain", choice(&[("Tinted", "tinted"), ("Plain", "plain")], if c.colors.widgets.trim().is_empty() { "tinted" } else { c.colors.widgets.trim() })),
+            section("Shape", ""),
+            row(&["corners"], "Corners", "Of menus, panels, pop-ups and what's in them", choice(&[("Rounded", "rounded"), ("Small", "small"), ("Square", "square")], crate::theme::corners_name(&c.corners))),
             section("Frosted glass", "The compositor blurs what's behind (niri 26, and others that offer it)"),
             row(&["blur", "dock"], "Dock", "", Control::Switch(c.blur.dock)),
             row(&["blur", "launcher"], "App launcher", "", Control::Switch(c.blur.launcher)),
@@ -1253,11 +1256,11 @@ impl Settings {
                         let ty = y + gallery_top + (n / per_line) as f32 * (th + TILE_GAP);
                         let mut card = Piece::new(format!("set.tile.{r}.{n}"), tw, th);
                         if tile.on {
-                            card.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: tw, h: th, radius: 16.0, color: t.primary });
-                            card.prims.push(Prim::Rect { x: 2.0, y: 2.0, w: tw - 4.0, h: th - 4.0, radius: 14.0, color: t.secondary_container });
+                            card.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: tw, h: th, radius: t.round(16.0), color: t.primary });
+                            card.prims.push(Prim::Rect { x: 2.0, y: 2.0, w: tw - 4.0, h: th - 4.0, radius: (t.round(16.0) - 2.0).max(0.0), color: t.secondary_container });
                         } else {
-                            card.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: tw, h: th, radius: 16.0, color: t.hairline() });
-                            card.prims.push(Prim::Rect { x: 1.0, y: 1.0, w: tw - 2.0, h: th - 2.0, radius: 15.0, color: t.surface });
+                            card.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: tw, h: th, radius: t.round(16.0), color: t.hairline() });
+                            card.prims.push(Prim::Rect { x: 1.0, y: 1.0, w: tw - 2.0, h: th - 2.0, radius: (t.round(16.0) - 1.0).max(0.0), color: t.surface });
                         }
                         if let Some(icon) = tile.icon {
                             card.prims.push(Prim::Rect { x: (tw - 48.0) / 2.0, y: 26.0, w: 48.0, h: 48.0, radius: 24.0, color: if tile.on { t.primary } else { t.primary_container } });

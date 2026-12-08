@@ -2,9 +2,10 @@
 //! on one edge of the working output (the foot unless `[dock] position` says otherwise), as
 //! long as its apps, that takes no room from windows unless it's always out. In out of sight,
 //! an invisible 2-pixel strip the whole length of that edge (`Sensor`, a 1-pixel buffer
-//! stretched by the viewporter, so it costs nothing) takes the pointer; touching it anywhere
-//! brings the dock out, and it goes in again a moment after the pointer leaves (not while an
-//! app is being carried or its menu is open). A left press on an app waits: let
+//! stretched by the viewporter, so it costs nothing) takes the pointer; resting on it anywhere
+//! for `[dock] show_delay` brings the dock out (brushing past doesn't, as with the Mac's dock),
+//! and it goes in again a moment after the pointer leaves (not while an app is being carried
+//! or its menu is open). A left press on an app waits: let
 //! go and it's a click, move and the app is carried along the row (pinned apps change places,
 //! an open one dropped among them is pinned, a pinned one lifted off is unpinned).
 
@@ -33,6 +34,8 @@ pub(super) struct DockState {
     pub sensor: Option<Sensor>,
     /// The pointer is on that strip.
     pub on_sensor: bool,
+    /// Only the newest wait to come out counts (leaving the strip ends it).
+    pub show_gen: u64,
 }
 
 /// The strip along the dock's edge of the screen. It's above the dock (made after it), so the
@@ -43,8 +46,11 @@ pub(super) struct Sensor {
     pub layer: LayerSurface,
 }
 
-/// How far around the card the pointer may stray while it's out before that counts as leaving.
-const SLACK: f32 = 24.0;
+/// How far around the card the pointer may stray while it's out before that counts as leaving:
+/// a hair, as with the Mac's dock. (It was 24 px, and with the room kept for icons growing,
+/// an invisible band 39 px tall above the card held the dock out and took the clicks meant for
+/// the windows under it.)
+const SLACK: f32 = 6.0;
 
 /// How long it stays after `msg dock` brings it up untouched (after the pointer leaves, it's
 /// `[dock] hide_delay`).
@@ -191,15 +197,17 @@ impl App {
         let (w, h) = (self.panels[index].surf.w, self.panels[index].surf.h);
         let (x0, card_w, _) = dock::layout(&dock::slots(&self.dock_items(), &self.config.dock, None), &g, g.along(w, h));
         let thick = g.thick();
-        // Out: the card and a little round it (the pointer drifting just off the card while
-        // going along it shouldn't send it in); in: the strip by the edge (the sensor's too)
+        // Out: the card and a hair round it, and above it the room icons grow into only if
+        // they do; in: the strip by the edge (the sensor's too)
         let (a, c, la, lc) = if self.dock.shown {
-            let top = (g.room - g.lift() - SLACK).max(0.0);
+            let grows = if self.config.dock.magnify { g.lift() } else { 0.0 };
+            let top = (g.room - grows - SLACK).max(0.0);
             let a = (x0 - SLACK).max(0.0);
             (a, top, (x0 + card_w + SLACK).min(g.along(w, h)) - a, thick - top)
         } else {
             (x0, thick - 2.0, card_w, 2.0)
         };
+        log::trace!("dock region {:?} (out: {}, surface {w}×{h})", g.frame().rect(a, c, la, lc), self.dock.shown);
         self.panel_input(index, &[g.frame().rect(a, c, la, lc)]);
         // At once, not with the next frame: it may be a while coming (or never, if nothing
         // changes on the dock), and until then the old region would still say in or out
@@ -269,6 +277,24 @@ impl App {
         self.redraw_dock();
     }
 
+    /// Out once the pointer has rested on the edge for `show_delay` (at once with none, or if
+    /// it's already out).
+    fn dock_show_soon(&mut self) {
+        self.dock.show_gen += 1;
+        let wait = self.config.dock.show_delay.min(1000) as u64;
+        if wait == 0 || self.dock.shown {
+            self.dock_show(true);
+            return;
+        }
+        let generation = self.dock.show_gen;
+        let _ = self.handle.insert_source(Timer::from_duration(Duration::from_millis(wait)), move |_, _, app| {
+            if app.dock.show_gen == generation && app.dock.on_sensor {
+                app.dock_show(true);
+            }
+            TimeoutAction::Drop
+        });
+    }
+
     /// Down a moment from now, unless it's in use by then.
     pub(super) fn dock_hide_later(&mut self, after: Duration) {
         self.dock.hide_gen += 1;
@@ -319,10 +345,12 @@ impl App {
                 PointerEventKind::Enter { .. } => {
                     self.dock.on_sensor = true;
                     self.dock.hide_gen += 1;
-                    self.dock_show(true);
+                    self.dock_show_soon();
                 }
                 PointerEventKind::Leave { .. } => {
                     self.dock.on_sensor = false;
+                    // Gone before the wait was over: it was passing by
+                    self.dock.show_gen += 1;
                     if !self.dock_busy() {
                         self.dock_hide_later(self.hide_after());
                     }

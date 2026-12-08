@@ -151,8 +151,8 @@ impl Overview {
                 let (cx, cy) = (left + (i % columns) as f32 * (card_w + gap), y);
                 let current = v.model.compositor.active_on.get(output) == Some(&ws.id);
                 let mut card = Piece::new(format!("ov.ws.{}", ws.id), card_w, card_h);
-                card.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: card_w, h: card_h, radius: 16.0, color: if current { t.primary } else { t.hairline() } });
-                card.prims.push(Prim::Rect { x: 1.5, y: 1.5, w: card_w - 3.0, h: card_h - 3.0, radius: 14.5, color: t.card_deep });
+                card.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: card_w, h: card_h, radius: t.round(16.0), color: if current { t.primary } else { t.hairline() } });
+                card.prims.push(Prim::Rect { x: 1.5, y: 1.5, w: card_w - 3.0, h: card_h - 3.0, radius: (t.round(16.0) - 1.5).max(0.0), color: t.card_deep });
                 let name = if ws.name.is_empty() { format!("Workspace {}", ws.idx) } else { format!("{} · {}", ws.idx, ws.name) };
                 card.prims.push(Prim::Text { x: 16.0, y: 10.0, text: name, font: head_font, color: if current { t.primary } else { t.color_text } });
                 let count = match ws.windows.len() {
@@ -229,7 +229,7 @@ impl Overview {
         if let Some(carry) = &self.carry {
             let (gw, gh) = (120.0, 76.0);
             let mut ghost = Piece::new("ov.ghost", gw, gh);
-            ghost.prims.push(Prim::Card { x: 0.0, y: 0.0, w: gw, h: gh, radius: 12.0 });
+            ghost.prims.push(Prim::Card { x: 0.0, y: 0.0, w: gw, h: gh, radius: t.round(12.0) });
             match v.model.app_icons.get(&carry.app).cloned().flatten() {
                 Some(image) => ghost.prims.push(Prim::Image { x: (gw - 36.0) / 2.0, y: (gh - 36.0) / 2.0, w: 36.0, h: 36.0, image, tint: None, radius: 0.0 }),
                 None => ghost.prims.push(Prim::Icon { x: (gw - 32.0) / 2.0, y: (gh - 32.0) / 2.0, size: 32.0, name: "apps".into(), color: t.color_soft }),

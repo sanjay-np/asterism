@@ -116,8 +116,8 @@ impl App {
             PanelKind::Toasts if self.blurs(b.notifications) => card_rows(pieces, 0.0, 0.0),
             PanelKind::Dock if self.blurs(b.dock) && self.config.dock.background != "none" => {
                 let radius = self.dock_geometry().radius(&self.config.dock, self.theme.radius);
-                // Only while it's mostly out: it fades as it slides
-                pieces.iter().filter(|p| p.key == "dock.card" && p.opacity > 0.5).flat_map(|p| crate::widgets::rounded_rows(p.x, p.y, p.w, p.h, radius)).collect()
+                // The card where it is, sliding or still (it's drawn solid all the way)
+                pieces.iter().filter(|p| p.key == "dock.card").flat_map(|p| crate::widgets::rounded_rows(p.x, p.y, p.w, p.h, radius)).collect()
             }
             _ => Vec::new(),
         }

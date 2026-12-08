@@ -1262,7 +1262,7 @@ impl App {
 
 /// Whether the keyboard's ring goes round a piece: the keyboard is on it.
 fn ringed(p: &Piece, focus: Option<&str>) -> bool {
-    focus == Some(p.key.as_str()) && !p.lift
+    focus == Some(p.key.as_str())
 }
 
 /// A panel's pieces, painted with only what changed since last time painted again; the same as
@@ -1364,13 +1364,22 @@ pub(super) fn render_panel(surf: &mut Surf, pieces: Vec<Piece>, painter: &mut Pa
             continue;
         }
         if *glow > 0.01 {
-            let prim = Prim::Rect { x: piece.x - 6.0, y: piece.y + shift, w: piece.w + 12.0, h: piece.h, radius: 12.0, color: t.state_layer(*glow) };
+            // A row's layer runs a little past it; a round button's is the button itself
+            let round = (piece.w - piece.h).abs() < 1.0;
+            let prim = if round {
+                Prim::Rect { x: piece.x, y: piece.y + shift, w: piece.w, h: piece.h, radius: piece.h / 2.0, color: t.state_layer(*glow) }
+            } else {
+                Prim::Rect { x: piece.x - 6.0, y: piece.y + shift, w: piece.w + 12.0, h: piece.h, radius: t.round(12.0), color: t.state_layer(*glow) }
+            };
             painter.draw(&mut patch, t, &[prim], -origin.0 / scale, -origin.1 / scale, scale);
         }
         compose(&mut patch, painter, surf.id, piece, t, scale, *lift, appear, shift, origin);
         if ringed(piece, focus.as_deref()) {
-            let r = (piece.h / 2.0).min(t.radius) + 3.0;
-            let ring = crate::widgets::outline(piece.x - 3.0, piece.y - 3.0 + shift, piece.w + 6.0, piece.h + 6.0, r, 2.0, t.primary);
+            let round = (piece.w - piece.h).abs() < 1.0;
+            // Round things get a round ring; short words a little room at their ends
+            let side = if !round && piece.h < 28.0 { 6.0 } else { 3.0 };
+            let r = if round { piece.h / 2.0 + 3.0 } else { (piece.h / 2.0).min(t.radius) + 3.0 };
+            let ring = crate::widgets::outline(piece.x - side, piece.y - 3.0 + shift, piece.w + side * 2.0, piece.h + 6.0, r, 2.0, t.primary);
             painter.draw(&mut patch, t, &[ring], -origin.0 / scale, -origin.1 / scale, scale);
         }
     }

@@ -216,20 +216,20 @@ pub struct View<'a> {
 /// unless it's turned off.
 fn card(piece: &mut Piece, t: &Theme, w: f32, h: f32) {
     if t.widget_opacity > 0.0 {
-        piece.prims.push(Prim::Rect { x: 0.5, y: 0.5, w: w - 1.0, h: h - 1.0, radius: 19.5, color: t.widget_card });
+        piece.prims.push(Prim::Rect { x: 0.5, y: 0.5, w: w - 1.0, h: h - 1.0, radius: (t.round(20.0) - 0.5).max(0.0), color: t.widget_card });
     }
     if t.widget_outline {
-        piece.prims.push(outline(0.5, 0.5, w - 1.0, h - 1.0, 19.5, 1.0, t.hairline()));
+        piece.prims.push(outline(0.5, 0.5, w - 1.0, h - 1.0, (t.round(20.0) - 0.5).max(0.0), 1.0, t.hairline()));
     }
 }
 
 /// How round a widget's card is, for the blur behind it; None for those with no card (the
-/// clock's words, the bars along the screen's foot).
-pub fn card_radius(kind: &str) -> Option<f32> {
+/// clock's words, the bars along the screen's foot). They follow `corners`, like menus.
+pub fn card_radius(kind: &str, t: &Theme) -> Option<f32> {
     match kind {
         "clock" | "edge" => None,
-        "note" => Some(18.0),
-        _ => Some(20.0),
+        "note" => Some(t.round(18.0)),
+        _ => Some(t.round(20.0)),
     }
 }
 
@@ -473,7 +473,7 @@ pub fn editor(widgets: Vec<Piece>, show: &[String], resizing: Option<&str>, acti
         let (fw, fh) = (widget.w + 16.0, widget.h + 16.0);
         let mut frame = Piece::new(format!("edit.frame.{kind}"), fw, fh);
         // As round as the frames are, unless it's been made too small for that
-        let r = 26.0f32.min(fw.min(fh) / 2.0 - 1.0);
+        let r = (t.round(20.0) + 6.0).min(fw.min(fh) / 2.0 - 1.0);
         if lit {
             frame.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: fw, h: fh, radius: r, color: t.primary.alpha(0.10) });
         }
@@ -688,12 +688,12 @@ fn build_widget(kind: &str, v: &mut View<'_>, room: Option<(f32, f32)>) -> Optio
             // The song at the top (in the middle when there are no words), the words at the foot
             let oy = if has_words { 0.0 } else { ((ch - 112.0) / 2.0).round() };
             match m.art.get(&player.art_url) {
-                Some(image) => piece.prims.push(Prim::Image { x: 18.0, y: oy + 18.0, w: 64.0, h: 64.0, image: image.clone(), tint: None, radius: 12.0 }),
+                Some(image) => piece.prims.push(Prim::Image { x: 18.0, y: oy + 18.0, w: 64.0, h: 64.0, image: image.clone(), tint: None, radius: t.round(12.0) }),
                 None => {
                     if !player.art_url.is_empty() && !v.requested.contains(&player.art_url) {
                         v.requests.push(Command::FetchArt(player.art_url.clone()));
                     }
-                    piece.prims.push(Prim::Rect { x: 18.0, y: oy + 18.0, w: 64.0, h: 64.0, radius: 12.0, color: t.container_high });
+                    piece.prims.push(Prim::Rect { x: 18.0, y: oy + 18.0, w: 64.0, h: 64.0, radius: t.round(12.0), color: t.container_high });
                     piece.prims.push(Prim::Icon { x: 36.0, y: oy + 36.0, size: 28.0, name: "music".into(), color: t.widget_strong });
                 }
             }
@@ -751,12 +751,12 @@ fn build_widget(kind: &str, v: &mut View<'_>, room: Option<(f32, f32)>) -> Optio
                     let turn = (v.now.timestamp() / 60 / v.settings.photo_minutes.max(1) as i64) as u64 + v.photo_step;
                     let path = &list[(turn.wrapping_mul(2_654_435_761) % list.len() as u64) as usize];
                     match m.thumbnails.get(path) {
-                        Some(Some(image)) => piece.prims.push(Prim::Image { x: 8.0, y: 8.0, w: iw, h: ih, image: image.clone(), tint: None, radius: 14.0 }),
+                        Some(Some(image)) => piece.prims.push(Prim::Image { x: 8.0, y: 8.0, w: iw, h: ih, image: image.clone(), tint: None, radius: t.round(14.0) }),
                         found => {
                             if found.is_none() && !v.requested.contains(&format!("thumb:{}", path.display())) {
                                 v.requests.push(Command::Thumbnail(path.clone()));
                             }
-                            piece.prims.push(Prim::Rect { x: 8.0, y: 8.0, w: iw, h: ih, radius: 14.0, color: t.container_high });
+                            piece.prims.push(Prim::Rect { x: 8.0, y: 8.0, w: iw, h: ih, radius: t.round(14.0), color: t.container_high });
                             piece.prims.push(Prim::Icon { x: (cw - 32.0) / 2.0, y: (ch - 32.0) / 2.0, size: 32.0, name: "image".into(), color: t.widget_strong });
                         }
                     }
@@ -798,7 +798,7 @@ fn build_widget(kind: &str, v: &mut View<'_>, room: Option<(f32, f32)>) -> Optio
             // A paper of its own colour, as see-through as the other cards are asked to be
             let paper = (0.92 * t.widget_opacity / 0.6).min(0.92);
             if paper > 0.0 {
-                piece.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: cw, h: ch, radius: 18.0, color: t.primary_container.alpha(paper) });
+                piece.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: cw, h: ch, radius: t.round(18.0), color: t.primary_container.alpha(paper) });
             }
             if t.widget_outline && paper < 0.3 {
                 piece.prims.push(outline(0.5, 0.5, cw - 1.0, ch - 1.0, 17.5, 1.0, t.hairline()));
@@ -891,8 +891,13 @@ mod tests {
         // No radius: one rectangle; a radius too big for it is cut to half its side
         assert_eq!(rounded_rows(0.0, 0.0, 40.0, 30.0, 0.0), vec![(0, 0, 40, 30)]);
         assert!(rounded_rows(0.0, 0.0, 40.0, 30.0, 99.0).iter().all(|&(_, y, _, h)| y >= 0 && y + h <= 30));
-        // Only cards are blurred behind
-        assert_eq!((card_radius("clock"), card_radius("edge"), card_radius("weather")), (None, None, Some(20.0)));
+        // Only cards are blurred behind, as round as the corners chosen
+        let mut config = crate::config::Config::default();
+        let usual = Theme::with_palette(&config, crate::palette::from_source(crate::theme::Rgba::rgb(0x4a, 0x6f, 0xd9)));
+        config.corners = "small".into();
+        let small = Theme::with_palette(&config, crate::palette::from_source(crate::theme::Rgba::rgb(0x4a, 0x6f, 0xd9)));
+        assert_eq!((card_radius("clock", &usual), card_radius("edge", &usual), card_radius("weather", &usual)), (None, None, Some(20.0)));
+        assert_eq!(card_radius("weather", &small), Some(10.0));
     }
 
     #[test]

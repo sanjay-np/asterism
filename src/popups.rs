@@ -79,6 +79,8 @@ pub struct Built {
 }
 
 const PAD: f32 = 18.0;
+/// Room between the control centre's last divider and its session buttons.
+const SESSION_GAP: f32 = 8.0;
 const ROW: f32 = 34.0;
 
 /// How a row ends on the right.
@@ -437,7 +439,7 @@ pub fn build(kind: &Kind, ctx: &mut Ctx<'_>) -> Built {
 pub fn card(t: &Theme, w: f32, h: f32, attach: u8) -> Piece {
     let mut card = Piece::new("card", w, h);
     if t.framed() {
-        card.prims.push(Prim::Drawer { x: 0.0, y: 0.0, w, h, radius: 14.0, attach, color: t.surface });
+        card.prims.push(Prim::Drawer { x: 0.0, y: 0.0, w, h, radius: t.round(14.0), attach, color: t.surface });
     } else {
         card.prims.push(Prim::Card { x: 0.0, y: 0.0, w, h, radius: t.radius });
     }
@@ -588,12 +590,12 @@ fn media(col: &mut Col) {
     let art = 76.0;
     let mut header = Piece::new("media.header", col.w, art);
     if let Some(image) = model.art.get(&player.art_url) {
-        header.prims.push(Prim::Image { x: 0.0, y: 0.0, w: art, h: art, image: image.clone(), tint: None, radius: 12.0 });
+        header.prims.push(Prim::Image { x: 0.0, y: 0.0, w: art, h: art, image: image.clone(), tint: None, radius: t.round(12.0) });
     } else {
         if !player.art_url.is_empty() && !col.ctx.requested.contains(&player.art_url) {
             col.ctx.requests.push(Command::FetchArt(player.art_url.clone()));
         }
-        header.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: art, h: art, radius: 12.0, color: t.container_highest });
+        header.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: art, h: art, radius: t.round(12.0), color: t.container_highest });
         header.prims.push(Prim::Icon { x: art / 2.0 - 14.0, y: art / 2.0 - 14.0, size: 28.0, name: "music".into(), color: t.color_soft });
     }
     let x = art + 14.0;
@@ -1321,7 +1323,7 @@ struct Tile {
 /// A rounded box with a hairline edge, filled with `fill` inside.
 fn outlined(piece: &mut Piece, t: &Theme, w: f32, h: f32, radius: f32, fill: Rgba) {
     piece.prims.push(Prim::Rect { x: 0.0, y: 0.0, w, h, radius, color: t.hairline() });
-    piece.prims.push(Prim::Rect { x: 1.0, y: 1.0, w: w - 2.0, h: h - 2.0, radius: radius - 1.0, color: fill });
+    piece.prims.push(Prim::Rect { x: 1.0, y: 1.0, w: w - 2.0, h: h - 2.0, radius: (radius - 1.0).max(0.0), color: fill });
 }
 
 fn tiles(col: &mut Col, tiles: Vec<Tile>) {
@@ -1337,7 +1339,7 @@ fn tiles(col: &mut Col, tiles: Vec<Tile>) {
         let mut piece = Piece::new(format!("tile.{}", tile.key), w, TILE_H);
         // Off: just a hairline outline. On: filled, the icon in an accent disc
         let ink = t.color_text.mix(t.on_primary_container, glide);
-        outlined(&mut piece, t, w, TILE_H, 14.0, t.card_deep.mix(t.primary_container, glide));
+        outlined(&mut piece, t, w, TILE_H, t.round(14.0), t.card_deep.mix(t.primary_container, glide));
         if glide > 0.01 {
             piece.prims.push(Prim::Rect { x: 10.0, y: 11.0, w: 36.0, h: 36.0, radius: 18.0, color: t.primary.alpha(glide) });
         }
@@ -1368,7 +1370,7 @@ fn now_playing(col: &mut Col) {
     let mut strip = Piece::new("control.media", col.w, h);
     outlined(&mut strip, t, col.w, h, 14.0, t.card_deep);
     match model.art.get(&player.art_url) {
-        Some(image) => strip.prims.push(Prim::Image { x: 8.0, y: 8.0, w: 40.0, h: 40.0, image: image.clone(), tint: None, radius: 10.0 }),
+        Some(image) => strip.prims.push(Prim::Image { x: 8.0, y: 8.0, w: 40.0, h: 40.0, image: image.clone(), tint: None, radius: t.round(10.0) }),
         None => {
             if !player.art_url.is_empty() && !col.ctx.requested.contains(&player.art_url) {
                 col.ctx.requests.push(Command::FetchArt(player.art_url.clone()));
@@ -1558,8 +1560,8 @@ pub fn day(ctx: &mut Ctx<'_>, room: f32) -> Built {
     let ah = lines.len().max(3) as f32 * lh + 20.0;
     let mut area = Piece::new("day.notes", col.w, ah);
     // Edged in the accent while it has the keyboard
-    area.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: col.w, h: ah, radius: 12.0, color: if writing { t.primary } else { t.hairline() } });
-    area.prims.push(Prim::Rect { x: 1.0, y: 1.0, w: col.w - 2.0, h: ah - 2.0, radius: 11.0, color: t.card_deep });
+    area.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: col.w, h: ah, radius: t.round(12.0), color: if writing { t.primary } else { t.hairline() } });
+    area.prims.push(Prim::Rect { x: 1.0, y: 1.0, w: col.w - 2.0, h: ah - 2.0, radius: (t.round(12.0) - 1.0).max(0.0), color: t.card_deep });
     let last = lines.len().saturating_sub(1);
     for (i, line) in lines.iter().enumerate() {
         area.prims.push(Prim::Text { x: 14.0, y: 10.0 + i as f32 * lh, text: line.clone(), font: note_font, color: if empty { t.color_soft } else { t.color_text } });
@@ -1700,10 +1702,11 @@ pub fn control(ctx: &mut Ctx<'_>, room: f32) -> Built {
         let mut head = Piece::new("control.notifications", col.w, th);
         head.prims.push(Prim::Text { x: 0.0, y: 0.0, text: "Notifications".into(), font, color: t.color_text });
         col.push(head, th + 4.0);
-        let mut clear = Piece::new("control.clear", 80.0, th);
+        // As wide as its words, so the keyboard's ring fits them
         let (cw, _) = col.ctx.text.measure("Clear all", small);
-        clear.prims.push(Prim::Text { x: 80.0 - cw, y: 3.0, text: "Clear all".into(), font: small, color: t.color_soft });
-        clear.x = PAD + col.w - 80.0;
+        let mut clear = Piece::new("control.clear", cw, th);
+        clear.prims.push(Prim::Text { x: 0.0, y: 3.0, text: "Clear all".into(), font: small, color: t.color_soft });
+        clear.x = PAD + col.w - cw;
         clear.y = col.y - th - 4.0;
         clear.lift = true;
         clear.actions.left = send(Command::NotificationsClear);
@@ -1715,7 +1718,7 @@ pub fn control(ctx: &mut Ctx<'_>, room: f32) -> Built {
                 apps.push(&n.app);
             }
         }
-        let limit = room - session_h - PAD - 12.0;
+        let limit = room - session_h - SESSION_GAP - PAD - 12.0;
         let mut hidden = 0;
         for app in apps {
             let mut first = true;
@@ -1746,6 +1749,7 @@ pub fn control(ctx: &mut Ctx<'_>, room: f32) -> Built {
 
     // Lock, sleep, log out, restart, shut down; the drastic ones ask twice
     col.separator();
+    col.gap(SESSION_GAP);
     let entries: [(&str, &str, Command, bool); 5] = [
         ("lock", "lock", Command::Run(commands.lock.clone()), false),
         ("suspend", "sleep", Command::Run(commands.suspend.clone()), false),
@@ -1757,11 +1761,17 @@ pub fn control(ctx: &mut Ctx<'_>, room: f32) -> Built {
     for (i, (key, icon, command, drastic)) in entries.into_iter().enumerate() {
         let is_armed = armed.as_deref() == Some(key);
         let mut button = Piece::new(format!("control.session.{key}"), 40.0, 40.0);
-        button.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: 40.0, h: 40.0, radius: 20.0, color: if is_armed { t.error_container } else { t.container_high } });
+        // A hairline ring like a tile that's off, nothing inside (so it sits in the card, frosted
+        // or not, and the hover's layer shows through); asking twice, filled
+        if is_armed {
+            button.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: 40.0, h: 40.0, radius: 20.0, color: t.error_container });
+        } else {
+            button.prims.push(crate::widgets::outline(0.5, 0.5, 39.0, 39.0, 19.5, 1.0, t.hairline()));
+        }
         button.prims.push(Prim::Icon { x: 10.0, y: 10.0, size: 20.0, name: icon.into(), color: if is_armed { t.warn } else { t.color_text } });
         button.label = Some(if is_armed { "Click again".into() } else { key.into() });
         button.actions.left = Some(if drastic && !is_armed { Action::Arm(key.into()) } else { close_after(command) });
-        button.lift = true;
+        button.highlight = true;
         button.pad = 8.0;
         button.x = PAD + slot * i as f32 + (slot - 40.0) / 2.0;
         button.y = col.y;

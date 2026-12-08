@@ -500,16 +500,16 @@ impl Picker {
             let on_screen = path == view.current;
             if on_screen {
                 // The one on screen: ringed in the accent
-                cell.prims.push(Prim::Rect { x: ix - 3.0, y: iy - 3.0, w: thumb_w + 6.0, h: thumb_h + 6.0, radius: 15.0, color: t.primary });
+                cell.prims.push(Prim::Rect { x: ix - 3.0, y: iy - 3.0, w: thumb_w + 6.0, h: thumb_h + 6.0, radius: t.round(12.0) + 3.0, color: t.primary });
             }
             match view.model.thumbnails.get(path).cloned() {
-                Some(Some(image)) => cell.prims.push(Prim::Image { x: ix, y: iy, w: thumb_w, h: thumb_h, image, tint: None, radius: 12.0 }),
+                Some(Some(image)) => cell.prims.push(Prim::Image { x: ix, y: iy, w: thumb_w, h: thumb_h, image, tint: None, radius: t.round(12.0) }),
                 found => {
                     let key = format!("thumb:{}", path.display());
                     if found.is_none() && !view.requested.contains(&key) {
                         view.requests.push(Command::Thumbnail(path.clone()));
                     }
-                    cell.prims.push(Prim::Rect { x: ix, y: iy, w: thumb_w, h: thumb_h, radius: 12.0, color: t.container_high });
+                    cell.prims.push(Prim::Rect { x: ix, y: iy, w: thumb_w, h: thumb_h, radius: t.round(12.0), color: t.container_high });
                     cell.prims.push(Prim::Icon { x: ix + (thumb_w - 28.0) / 2.0, y: iy + (thumb_h - 28.0) / 2.0, size: 28.0, name: "image".into(), color: t.outline });
                 }
             }
@@ -640,7 +640,7 @@ impl Picker {
         let label_h = 26.0;
         let h = pad * 2.0 + lines.iter().map(|l| if matches!(l, Line::Label(_)) { label_h } else { row_h }).sum::<f32>();
         let mut card = Piece::new("wallpapers.folders", w, h);
-        card.prims.push(Prim::Card { x: 0.0, y: 0.0, w, h, radius: 14.0 });
+        card.prims.push(Prim::Card { x: 0.0, y: 0.0, w, h, radius: t.round(14.0) });
         card.blocks = true;
         card.pad = 24.0;
         card.x = x;

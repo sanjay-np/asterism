@@ -125,6 +125,27 @@ pub enum Icons {
     Tools = 2,
 }
 
+/// The usual corner of cards and menus; `Theme::round` scales every other corner from it.
+const USUAL_RADIUS: f32 = 16.0;
+
+/// `corners` as one of its three words (anything else is the usual "rounded").
+pub fn corners_name(corners: &str) -> &'static str {
+    match corners.trim().to_lowercase().as_str() {
+        "small" => "small",
+        "square" => "square",
+        _ => "rounded",
+    }
+}
+
+/// The radius of cards and menus for `corners`.
+fn corner_radius(corners: &str) -> f32 {
+    match corners_name(corners) {
+        "small" => 8.0,
+        "square" => 0.0,
+        _ => USUAL_RADIUS,
+    }
+}
+
 /// Whether dark words read better than the scheme's light ones on a ground of this mean
 /// luminance (linear, 0 to 1). The two inks' contrast is even near 0.17 (about #737373);
 /// the switch waits a little past that, so a mid-grey wallpaper keeps the usual look.
@@ -204,7 +225,7 @@ pub struct Theme {
     /// The frame around the screen: its thickness (0 for none) and its inner corners' radius.
     pub frame: f32,
     pub frame_radius: f32,
-    /// Corners of cards and menus.
+    /// Corners of cards and menus (`corners`: 16, 8 or 0).
     pub radius: f32,
 
     /// Material roles, from the palette
@@ -252,6 +273,13 @@ pub struct Theme {
 }
 
 impl Theme {
+    /// A corner drawn `r` round with the usual corners, scaled to the chosen ones: smaller with
+    /// "small", none with "square". For boxes (tiles, rows, fields, pictures); circles and pills
+    /// stay round whatever the setting.
+    pub fn round(&self, r: f32) -> f32 {
+        r * self.radius / USUAL_RADIUS
+    }
+
     pub fn new(config: &Config) -> Self {
         Self::with_palette(config, crate::palette::for_config(config))
     }
@@ -319,7 +347,7 @@ impl Theme {
             glow_strength: config.glow,
             frame: if framed { config.frame as f32 } else { 0.0 },
             frame_radius: config.frame_radius as f32,
-            radius: 16.0,
+            radius: corner_radius(&config.corners),
 
             palette: p,
             surface,
@@ -411,6 +439,21 @@ mod tests {
         let mut config = Config::default();
         config.colors.bar_icons = bar_icons.into();
         Theme::with_palette(&config, crate::palette::from_source(source))
+    }
+
+    #[test]
+    fn corners_round_every_box_alike() {
+        let blue = Rgba { r: 0.2, g: 0.4, b: 0.9, a: 1.0 };
+        let with = |corners: &str| {
+            let mut config = Config::default();
+            config.corners = corners.into();
+            Theme::with_palette(&config, crate::palette::from_source(blue))
+        };
+        let (usual, small, square, odd) = (with("rounded"), with("Small "), with("square"), with("blobby"));
+        assert_eq!((usual.radius, usual.round(14.0)), (16.0, 14.0));
+        assert_eq!((small.radius, small.round(14.0)), (8.0, 7.0));
+        assert_eq!((square.radius, square.round(14.0)), (0.0, 0.0));
+        assert_eq!(odd.radius, 16.0);
     }
 
     #[test]

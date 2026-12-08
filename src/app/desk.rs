@@ -407,7 +407,7 @@ impl App {
                 list.iter()
                     .filter_map(|p| {
                         let kind = p.key.strip_prefix("widget.")?;
-                        let radius = crate::widgets::card_radius(kind)? * self.widget_fits.get(kind).map_or(1.0, |f| f.scale);
+                        let radius = crate::widgets::card_radius(kind, &self.theme)? * self.widget_fits.get(kind).map_or(1.0, |f| f.scale);
                         Some(crate::widgets::rounded_rows(p.x, p.y, p.w, p.h, radius))
                     })
                     .flatten()

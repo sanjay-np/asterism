@@ -10,6 +10,7 @@
 style = "line"
 frame = 8                 # style = "frame": the frame's thickness
 frame_radius = 22         # and its inner corners' radius
+corners = "rounded"       # menus, panels, pop-ups and what's in them: rounded, small or square
 
 size = "normal"           # compact, normal or large
 position = "top"          # top or bottom
@@ -258,7 +259,8 @@ enabled = true
 pinned = []               # desktop file ids, e.g. ["firefox", "kitty", "org.gnome.Nautilus"]
 position = "bottom"       # the edge it sits on: bottom, top, left or right
 autohide = true           # false: always up, and windows are kept clear of it
-hide_delay = 450          # milliseconds it stays after the pointer leaves
+show_delay = 200          # milliseconds the pointer rests on the edge before it comes out
+hide_delay = 300          # milliseconds it stays after the pointer leaves
 running = true            # open apps that aren't pinned show too
 size = 44                 # icon size
 magnify = true            # icons grow under the pointer

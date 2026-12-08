@@ -172,8 +172,9 @@ Apps start in their own systemd scope, so restarting the shell never takes them 
 ## Dock
 
 Your apps on a card at an edge of the screen (the foot by default). It stays hidden until the
-pointer touches that edge (anywhere along it), Mod+D, or `asterism msg dock`, and slides away
-when you leave.
+pointer rests on that edge for a moment (anywhere along it; brushing past doesn't count), Mod+D,
+or `asterism msg dock`, and slides away when you leave. Its corners and what's inside it follow
+its own corner choice.
 
 <p align="center"><img src="screenshots/readme/dock.png" alt="The dock: the apps button, Firefox named as the pointer rests on it, Files, a terminal with three windows, the focused editor marked by an accent pill, an app without an icon on a quiet tile, and the trash" width="70%"></p>
 
@@ -496,7 +497,7 @@ seconds, with no restart.
 
 | Section | Covers |
 |---|---|
-| *(top level)* | `style`, `size`, `position`, `autohide`, `page_style`, `pages`, `font`, `icons`, `hot_corner`, `outputs`, `song_popup` |
+| *(top level)* | `style`, `size`, `position`, `autohide`, `page_style`, `pages`, `font`, `icons`, `corners` (menus, panels and widgets: rounded, small, square), `hot_corner`, `outputs`, `song_popup` |
 | `[clock]` · `[layout]` | Clock format; which modules sit left, centre and right |
 | `[commands]` | Commands for settings, lock, suspend, log out, reboot, power off |
 | `[notifications]` · `[notifications.apps]` | Daemon, timeouts, battery low/critical/full; per-app rules |

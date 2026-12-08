@@ -50,7 +50,7 @@ fn notification(theme: &Theme, text: &mut Text, n: &Notification, key: &str, x: 
 
     let mut piece = Piece::new(key, w, 0.0);
     if let Some(image) = &n.image {
-        piece.prims.push(Prim::Image { x: 0.0, y: 2.0, w: PICTURE, h: PICTURE, image: image.clone(), tint: None, radius: 10.0 });
+        piece.prims.push(Prim::Image { x: 0.0, y: 2.0, w: PICTURE, h: PICTURE, image: image.clone(), tint: None, radius: t.round(10.0) });
     }
     let app = if n.app.is_empty() { String::new() } else { format!("{} · ", n.app) };
     let mut cy = 0.0;
@@ -120,7 +120,7 @@ pub fn toasts(theme: &Theme, text: &mut Text, list: &[&Notification]) -> (f32, f
 
         // A click on the card does its main thing, or just puts it away
         let mut card = Piece::new(format!("{key}.card"), TOAST_WIDTH, h);
-        card.prims.push(Prim::Card { x: 0.0, y: 0.0, w: TOAST_WIDTH, h, radius: 18.0 });
+        card.prims.push(Prim::Card { x: 0.0, y: 0.0, w: TOAST_WIDTH, h, radius: t.round(18.0) });
         card.pad = 14.0;
         card.y = y;
         card.blocks = true;
@@ -218,9 +218,9 @@ pub fn song(t: &Theme, text: &mut Text, player: &crate::model::Player, art: Opti
     card.pad = 14.0;
     let side = h - 32.0;
     match art {
-        Some(image) => card.prims.push(Prim::Image { x: 16.0, y: 16.0, w: side, h: side, image, tint: None, radius: 12.0 }),
+        Some(image) => card.prims.push(Prim::Image { x: 16.0, y: 16.0, w: side, h: side, image, tint: None, radius: t.round(12.0) }),
         None => {
-            card.prims.push(Prim::Rect { x: 16.0, y: 16.0, w: side, h: side, radius: 12.0, color: t.container_high });
+            card.prims.push(Prim::Rect { x: 16.0, y: 16.0, w: side, h: side, radius: t.round(12.0), color: t.container_high });
             card.prims.push(Prim::Icon { x: 16.0 + (side - 26.0) / 2.0, y: 16.0 + (side - 26.0) / 2.0, size: 26.0, name: "music".into(), color: t.color_soft });
         }
     }
@@ -357,7 +357,7 @@ pub fn password_card(theme: &Theme, text: &mut Text, ask: &Ask<'_>, typed: usize
     // The field: a star per character typed, a caret after them
     let field_h = 46.0;
     let mut field = Piece::new(format!("{k}.field"), inner, field_h);
-    field.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: inner, h: field_h, radius: 14.0, color: t.container_highest });
+    field.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: inner, h: field_h, radius: t.round(14.0), color: t.container_highest });
     if ask.busy {
         let (_, ch) = text.measure("Ag", body);
         field.prims.push(Prim::Text { x: 16.0, y: (field_h - ch) / 2.0, text: "Checking…".into(), font: body, color: t.color_soft });
@@ -405,7 +405,7 @@ pub fn password_card(theme: &Theme, text: &mut Text, ask: &Ask<'_>, typed: usize
     y += 38.0 + pad;
 
     let mut card = Piece::new(format!("{k}.card"), AUTH_WIDTH, y);
-    card.prims.push(Prim::Card { x: 0.0, y: 0.0, w: AUTH_WIDTH, h: y, radius: 22.0 });
+    card.prims.push(Prim::Card { x: 0.0, y: 0.0, w: AUTH_WIDTH, h: y, radius: t.round(22.0) });
     card.pad = 14.0;
     card.blocks = true;
     pieces.insert(0, card);
@@ -488,7 +488,7 @@ pub fn pair_card(theme: &Theme, text: &mut Text, pairing: &crate::model::Pairing
     if field {
         let fh = 46.0;
         let mut entry = Piece::new("pair.field", inner, fh);
-        entry.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: inner, h: fh, radius: 14.0, color: t.container_highest });
+        entry.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: inner, h: fh, radius: t.round(14.0), color: t.container_highest });
         let font = Font::new(t.text + 4.0).weight(500).tnum().spacing(2.0);
         let (tw, tht) = text.measure(typed, font);
         entry.prims.push(Prim::Text { x: 16.0, y: ((fh - tht) / 2.0).round(), text: typed.to_string(), font, color: t.color_text });
@@ -523,7 +523,7 @@ pub fn pair_card(theme: &Theme, text: &mut Text, pairing: &crate::model::Pairing
     }
     y += 38.0 + pad;
     let mut card = Piece::new("pair.card", AUTH_WIDTH, y);
-    card.prims.push(Prim::Card { x: 0.0, y: 0.0, w: AUTH_WIDTH, h: y, radius: 22.0 });
+    card.prims.push(Prim::Card { x: 0.0, y: 0.0, w: AUTH_WIDTH, h: y, radius: t.round(22.0) });
     card.pad = 14.0;
     card.blocks = true;
     pieces.insert(0, card);

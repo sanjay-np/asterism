@@ -113,8 +113,8 @@ impl Dashboard {
         let gh = 132.0;
         for (i, (name, value, series, colors)) in graphs.into_iter().enumerate() {
             let mut card = Piece::new(format!("dash.graph.{i}"), gw, gh);
-            card.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: gw, h: gh, radius: 14.0, color: t.hairline() });
-            card.prims.push(Prim::Rect { x: 1.0, y: 1.0, w: gw - 2.0, h: gh - 2.0, radius: 13.0, color: t.container_high.alpha(0.5) });
+            card.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: gw, h: gh, radius: t.round(14.0), color: t.hairline() });
+            card.prims.push(Prim::Rect { x: 1.0, y: 1.0, w: gw - 2.0, h: gh - 2.0, radius: (t.round(14.0) - 1.0).max(0.0), color: t.container_high.alpha(0.5) });
             card.prims.push(Prim::Text { x: 14.0, y: 12.0, text: name.to_uppercase(), font: label_font, color: t.primary });
             let big = Font::new(t.text + 4.0).weight(500).tnum();
             let value = crate::bar::Ctx::ellipsize_with(text, &value, big, gw - 28.0);

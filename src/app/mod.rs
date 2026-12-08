@@ -2239,7 +2239,7 @@ pub fn render_popup(surf: &mut Surf, mut pieces: Vec<Piece>, painter: &mut Paint
     for ((piece, lift), glow) in pieces.iter().zip(&lifts).zip(&glows) {
         let layer = if piece.key == "card" { &mut canvas } else { content.as_mut().unwrap_or(&mut canvas) };
         if *glow > 0.01 {
-            let prim = Prim::Rect { x: piece.x - 4.0, y: piece.y + rise, w: piece.w + 8.0, h: piece.h, radius: 10.0, color: t.state_layer(*glow) };
+            let prim = Prim::Rect { x: piece.x - 4.0, y: piece.y + rise, w: piece.w + 8.0, h: piece.h, radius: t.round(10.0), color: t.state_layer(*glow) };
             painter.draw(layer, t, &[prim], 0.0, 0.0, scale);
         }
         compose(layer, painter, surf.id, piece, t, scale, *lift, opened, rise, (0.0, 0.0));
@@ -2714,6 +2714,9 @@ impl KeyboardHandler for App {
 impl PointerHandler for App {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
         for event in events {
+            if matches!(event.kind, PointerEventKind::Enter { .. } | PointerEventKind::Leave { .. }) {
+                log::trace!("pointer {:?} on {:?} at {:?}", event.kind, event.surface.id(), event.position);
+            }
             self.pointer_event(event);
         }
     }

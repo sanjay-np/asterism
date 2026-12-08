@@ -440,6 +440,8 @@ impl Piece {
 #[derive(Clone, Copy, Debug)]
 pub enum Ease {
     OutCubic,
+    /// Slow to start, quickest at the end: for things leaving.
+    InCubic,
     /// Overshoots a touch, then settles: ETEA's `Theme.expressive`.
     Expressive,
 }
@@ -464,6 +466,7 @@ impl Ease {
         let t = t.clamp(0.0, 1.0);
         match self {
             Ease::OutCubic => 1.0 - (1.0 - t).powi(3),
+            Ease::InCubic => t.powi(3),
             Ease::Expressive => bezier(0.38, 1.21, 0.22, 1.0, t),
         }
     }

@@ -175,7 +175,7 @@ impl Picker {
         for (index, clip) in found.iter().enumerate().skip(first).take(VISIBLE) {
             let mut row = Piece::new(format!("clip.row.{}", index - first), inner, ROW);
             if index == self.selected {
-                row.prims.push(Prim::Rect { x: -6.0, y: 2.0, w: inner + 12.0, h: ROW - 4.0, radius: 14.0, color: t.secondary_container });
+                row.prims.push(Prim::Rect { x: -6.0, y: 2.0, w: inner + 12.0, h: ROW - 4.0, radius: t.round(14.0), color: t.secondary_container });
             }
             let (title, detail, left) = match &clip.content {
                 Content::Text(body) => {

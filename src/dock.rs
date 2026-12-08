@@ -255,6 +255,12 @@ impl Geometry {
         }
     }
 
+    /// How round the dock's inner shapes are (the hover's square, a tile with no picture, the
+    /// name), as a share of how they'd be with the usual corners (16): they follow its card.
+    pub fn roundness(&self, settings: &DockSettings, theme_radius: f32) -> f32 {
+        if settings.corners == "pill" { 1.0 } else { self.radius(settings, theme_radius) / 16.0 }
+    }
+
     /// How far a grown icon reaches above where it stands at rest.
     pub fn lift(&self) -> f32 {
         (self.size * (GROW - 1.0)).ceil()
@@ -412,7 +418,8 @@ pub fn build(v: &mut View<'_>) -> Vec<Piece> {
     let t = v.theme;
     let g = Geometry::of(v.settings);
     let frame = g.frame();
-    let shown = v.anim.value("dock.shown", if v.shown { 1.0 } else { 0.0 }, t.normal, Ease::OutCubic);
+    // Out it slows into place; in it gathers speed into the edge
+    let shown = v.anim.value("dock.shown", if v.shown { 1.0 } else { 0.0 }, t.normal, if v.shown { Ease::OutCubic } else { Ease::InCubic });
     if !v.shown && shown < 0.02 {
         return Vec::new();
     }
@@ -452,7 +459,7 @@ pub fn build(v: &mut View<'_>) -> Vec<Piece> {
     }
     card.pad = 14.0 + radius;
     card.blocks = true;
-    card.opacity = shown;
+    // Solid all the way, as the Mac's slides: only its place changes
     pieces.push(card);
 
     // Grown under the pointer, a little beside it (never while carrying: the row is moving)
@@ -468,7 +475,6 @@ pub fn build(v: &mut View<'_>) -> Vec<Piece> {
                 let h = (g.size * 0.5).round();
                 let (x, y, w, h) = g.piece_frame(g.card_h).rect((SEP / 2.0).floor(), (ICON_TOP + (g.size - h) / 2.0).round(), 1.0, h);
                 sep.prims.push(Prim::Rect { x, y, w, h, radius: 0.0, color: t.outline_variant });
-                sep.opacity = shown;
                 pieces.push(sep);
             }
             continue;
@@ -484,7 +490,6 @@ pub fn build(v: &mut View<'_>) -> Vec<Piece> {
         let hover = v.anim.value(&format!("{key}.hover"), if held { 1.6 } else if hovered_at == Some(n) && v.carry.is_none() { 1.0 } else { 0.0 }, t.fast, Ease::OutCubic);
         let mut piece = slot_piece(v, &g, slot, &key, grow, hover);
         place(&mut piece, sx, g.room - lift + dy, g.cell, g.card_h + lift);
-        piece.opacity = shown;
         if hovered_at == Some(n) && v.carry.is_none() {
             // The icon as it stands now, on the surface
             let s = (g.size * grow).round();
@@ -518,7 +523,9 @@ pub fn build(v: &mut View<'_>) -> Vec<Piece> {
         let mut label = Piece::new("dock.tip", w, h);
         label.x = x.round().clamp(2.0, (sw - w - 2.0).max(2.0));
         label.y = y.round().clamp(2.0, (sh - h - 2.0).max(2.0));
-        label.prims.push(Prim::Rect { x: 0.0, y: 0.0, w, h, radius: h / 2.0, color: t.container_highest });
+        // A pill with round corners, else as round as the card
+        let round = if v.settings.corners == "pill" { h / 2.0 } else { (h / 2.0).min(g.radius(v.settings, t.radius)) };
+        label.prims.push(Prim::Rect { x: 0.0, y: 0.0, w, h, radius: round, color: t.container_highest });
         label.prims.push(Prim::Text { x: 10.0, y: 3.0, text: name, font, color: t.color_text });
         label.opacity = shown * v.anim.value_from("dock.tip", 0.0, 1.0, t.fast, Ease::OutCubic);
         pieces.push(label);
@@ -569,7 +576,7 @@ fn slot_piece(v: &mut View<'_>, g: &Geometry, slot: Slot, key: &str, grow: f32, 
     // The state layer: a rounded square a little larger than the icon, growing with it
     if hover > 0.01 {
         let r = s + 6.0;
-        piece.prims.push(rect(ia - 3.0, ic - 3.0, r, r, (r * 0.3).round(), t.color_text.alpha(0.07 * hover)));
+        piece.prims.push(rect(ia - 3.0, ic - 3.0, r, r, (r * 0.3 * g.roundness(v.settings, t.radius)).round(), t.color_text.alpha(0.07 * hover)));
     }
     // The dock's own things are glyphs in the icons' tint, the size an app's picture reads at
     let glyph = |piece: &mut Piece, name: &str| {
@@ -597,9 +604,9 @@ fn slot_piece(v: &mut View<'_>, g: &Geometry, slot: Slot, key: &str, grow: f32, 
                     // No picture: its initial on a quiet tile, edged with a hairline
                     let b = (s * 0.84).round();
                     let (bx, by) = (ix + ((s - b) / 2.0).round(), iy + ((s - b) / 2.0).round());
-                    let radius = (b * 0.3).round();
+                    let radius = (b * 0.3 * g.roundness(v.settings, t.radius)).round();
                     piece.prims.push(Prim::Rect { x: bx, y: by, w: b, h: b, radius, color: t.outline_variant });
-                    piece.prims.push(Prim::Rect { x: bx + 1.0, y: by + 1.0, w: b - 2.0, h: b - 2.0, radius: radius - 1.0, color: t.container_high });
+                    piece.prims.push(Prim::Rect { x: bx + 1.0, y: by + 1.0, w: b - 2.0, h: b - 2.0, radius: (radius - 1.0).max(0.0), color: t.container_high });
                     let letter: String = item.name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
                     let font = Font::new((b * 0.44).round()).weight(500);
                     let (lw, lh) = v.text.measure(&letter, font);

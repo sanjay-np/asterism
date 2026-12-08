@@ -34,7 +34,7 @@ asterism msg COMMAND
     power button                   What the power button does ([power] button; bind XF86PowerOff to it)
     dashboard [open|close]         Toggle the dashboard (graphs, disks, processes)
     settings [open|close]          Toggle the settings app
-    day [open|close]               Toggle the day panel (calendar, timers, to-do, notes)
+    day [open|close]               Toggle the day panel (timers, to-do, notes)
     dock [show|hide]               Bring the dock up for a moment, or put it away
     bar arrange [on|off]           Drag the bar's items about (Done or this again to finish)
     bar show|hide|toggle           With autohide: bring the bar out for a moment, or put it away

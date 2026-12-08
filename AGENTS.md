@@ -184,7 +184,7 @@ windows; the file was deleted). Move or delete such screenshots from ~/Pictures/
 afterwards (they're named by the time; check the newest is yours).
 
 **A pretend pointer in nested niri** (`examples/pointer.rs`, wlr-virtual-pointer): `WAYLAND_DISPLAY=wayland-2
-target/release/examples/pointer flip move X Y wait MS glide X Y MS click rclick press release`.
+target/release/examples/pointer flip move X Y wait MS glide X Y MS nudge DX DY click rclick press release`.
 Run it only against the nested niri (it moves the pointer of whatever display it's given). Its
 winit output is flipped vertically (`niri msg outputs`, Transform), hence `flip`; with it the
 last row is y = height − 2 (1146 on a 1148-high output). Keep one sequence in **one run**: each
@@ -617,6 +617,45 @@ README brought up to date with all of them the same day, every screenshot remade
 trimmed at the user's request (993 → 588 lines): it now says what each feature does and how to
 reach it, and leaves how things work inside, every option and the code map to this file and
 config.example.toml. Keep new README text to that level.
+
+### The dock held out by the edge (2026-12-08, the user: "when I scroll to the bottom and the
+dock shows and if I don't focus on the dock then the dock doesn't hide automatically at all";
+then, to a first fix that let it go only after a second's rest: "if not focused then it should
+hide")
+
+- **Cause**: the 2-px edge strip (`Sensor`) spans the whole edge and `on_sensor` counted as
+  busy, so a pointer left anywhere on the screen's foot held the dock out for good. Leaving the
+  edge always worked (checked again in nested niri): not the bug.
+- **Now** (`app/dock.rs`): only the card holds it out. While it's out, the strip's input region
+  has a hole where the card is (`dock_sensor_region`, from `dock_region`; `DockState.card_span`),
+  so the screen's last rows there are the dock's (a click on an icon at the very edge lands);
+  the pointer on the strip beside it (`dock_beside`, on Enter, on Motion, after coming out) sends
+  it down after `hide_delay`, like leaving. Under the card but still on the strip (the
+  compositor re-picks the surface only on motion) counts as on the dock (`dock_on_card`, from
+  `DockState.along`). `DockState.armed` keeps one wait going, not one per motion. Gone, it
+  comes back on a fresh Enter of the strip or a push on against the edge (`dock_push`, from
+  `relative_motion`: 40 px of the pointer's own motion toward it, `PUSH`), as with the Mac's.
+- `examples/pointer.rs`: `nudge DX DY` (relative motion; niri doesn't flip it with the nested
+  output: down is a positive DY).
+
+- **The real cause of "it stays on screen"** (found from a log of the user's own session, which
+  showed "dock down" every time while the dock stayed visible): a stalled slide. A panel draws
+  only on its frame callback, and asks for one only by presenting; when a frame changed nothing
+  (the slide's first step back rounds to the same pixels, likely when it goes down just after
+  coming up), `render_panel` returned no damage, nothing was presented, no callback was asked
+  for, and the animation never drew again: down in the shell, up on screen. `draw_panel` now
+  asks for a frame callback (and commits) when nothing changed but `wants_frames`. Applies to
+  every panel. Seen in nested niri with temporary logs: before, after "dock down" one frame with
+  no damage and then nothing (`wants_frames` stuck true); after, the slide's 18 frames to the end
+  and `wants_frames` false at rest.
+
+Verified: 130 tests, clippy (the old warning only); nested niri, the user's config: on the edge
+beside the dock → up, then down after the hide delay; beside, then along onto the card → stays
+(its own Enter at the last row), up off it → down; gone, a 50 px push into the edge → up, and
+down again (still beside); leaving the edge up into a window → down. A pet walking along the
+foot (Overlay, above the strip) takes the pointer where it is: an artefact of the test, the
+same on screen. Installed and restarted on the user's machine the same day; **the user confirmed
+it works** (the dock goes down beside it and when left).
 
 ### The UI and feel round (2026-12-04, the user: "enhance all the UI components and enhance the
 user experience too"; after an audit they picked all eight offered: launcher, dashboard, the

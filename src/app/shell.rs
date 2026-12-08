@@ -455,8 +455,16 @@ impl App {
         match render_panel(&mut panel.surf, pieces, &mut self.painter, theme, background, rise) {
             Some(damage) => present(&mut panel.surf, damage, &mut self.pool, &self.qh),
             None => {
-                // Only the blur changed: it takes a commit to count
-                if blur_changed && let Some(wl) = &panel.surf.wl {
+                let Some(wl) = panel.surf.wl.clone() else { return };
+                // Something on its way that looked the same this frame (a slide's first step
+                // can round to the same pixels): ask for the next frame anyway, or nothing
+                // would ever draw it, and the dock stayed up looking out while it was down
+                if panel.surf.wants_frames {
+                    wl.frame(&self.qh, FrameCallbackData(wl.clone()));
+                    panel.surf.frame_pending = true;
+                    wl.commit();
+                } else if blur_changed {
+                    // Only the blur changed: it takes a commit to count
                     wl.commit();
                 }
             }

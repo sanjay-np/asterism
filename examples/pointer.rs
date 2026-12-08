@@ -5,7 +5,7 @@
 //!   WAYLAND_DISPLAY=wayland-2 cargo run --example pointer -- move 960 1199 wait 800 move 960 600
 //!
 //! Steps: `move X Y` (logical pixels on the first output), `glide X Y MS` (there in small steps),
-//! `wait MS`, `click` (left), `rclick` (right), `press`, `release`. A first `flip` mirrors y, for an output that
+//! `wait MS`, `nudge DX DY` (relative motion), `click` (left), `rclick` (right), `press`, `release`. A first `flip` mirrors y, for an output that
 //! is flipped (nested niri's winit output is: `niri msg outputs` says so under Transform).
 
 use smithay_client_toolkit::reexports::client::{
@@ -90,6 +90,13 @@ fn main() {
                 }
                 at = (x, y);
                 i += 4;
+            }
+            // Relative motion: what a push against an edge looks like, the cursor staying put
+            // while the hand goes on. niri doesn't flip it with the output: down is a positive DY.
+            "nudge" => {
+                pointer.motion(now(), num(i + 1), num(i + 2));
+                pointer.frame();
+                i += 3;
             }
             "wait" => {
                 conn.flush().unwrap();

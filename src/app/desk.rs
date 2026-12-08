@@ -602,6 +602,7 @@ impl App {
             self.move_widget(at.0, at.1);
         }
         self.pet_relative_motion(dx, dy);
+        self.dock_push(dx, dy);
     }
 
     /// The wallpaper under the pointer: a right click there opens the desktop's menu.

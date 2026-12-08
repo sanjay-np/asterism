@@ -5,7 +5,9 @@
 //! stretched by the viewporter, so it costs nothing) takes the pointer; resting on it anywhere
 //! for `[dock] show_delay` brings the dock out (brushing past doesn't, as with the Mac's dock),
 //! and it goes in again a moment after the pointer leaves (not while an app is being carried
-//! or its menu is open). A left press on an app waits: let
+//! or its menu is open). Only the card holds it out: once it's out, the edge beside it is not
+//! the dock, so a pointer left there sends it down like one that left. Gone that way, it comes
+//! again when the pointer leaves the edge and comes back, or pushes on against it. A left press on an app waits: let
 //! go and it's a click, move and the app is carried along the row (pinned apps change places,
 //! an open one dropped among them is pinned, a pinned one lifted off is unpinned).
 
@@ -36,6 +38,14 @@ pub(super) struct DockState {
     pub on_sensor: bool,
     /// Only the newest wait to come out counts (leaving the strip ends it).
     pub show_gen: u64,
+    /// Where along the strip the pointer is.
+    pub along: f32,
+    /// Where the card is along the strip while it's out (the strip's hole there).
+    pub card_span: Option<(f32, f32)>,
+    /// The `hide_gen` of a wait to go down still to come.
+    pub armed: Option<u64>,
+    /// How far the pointer has pushed on against the edge while the dock is in.
+    pub push: f32,
 }
 
 /// The strip along the dock's edge of the screen. It's above the dock (made after it), so the
@@ -51,6 +61,10 @@ pub(super) struct Sensor {
 /// an invisible band 39 px tall above the card held the dock out and took the clicks meant for
 /// the windows under it.)
 const SLACK: f32 = 6.0;
+
+/// How far a push against the edge (the pointer's own motion, the cursor being stopped by the
+/// edge) brings the dock out at once.
+const PUSH: f32 = 40.0;
 
 /// How long it stays after `msg dock` brings it up untouched (after the pointer leaves, it's
 /// `[dock] hide_delay`).
@@ -165,6 +179,37 @@ impl App {
         self.dock.sensor = Some(Sensor { surf, layer });
     }
 
+    /// The strip takes the pointer along the whole edge, but for the card while it's out: there
+    /// the screen's last rows are the dock's own (a click on an icon at the very edge reaches it,
+    /// and resting there is resting on the dock). `card`: the dock surface's length along the
+    /// edge, and where its card starts and how long it is.
+    fn dock_sensor_region(&mut self, card: Option<(f32, f32, f32)>) {
+        let Some(sensor) = self.dock.sensor.as_ref() else { return };
+        let Some(wl) = sensor.surf.wl.clone() else { return };
+        if !sensor.surf.configured {
+            return;
+        }
+        let upright = matches!(self.dock_geometry().edge, dock::Edge::Left | dock::Edge::Right);
+        let (len, thick) = if upright { (sensor.surf.h, sensor.surf.w) } else { (sensor.surf.w, sensor.surf.h) };
+        let Ok(region) = Region::new(&self.compositor) else { return };
+        // Both are centred in the same room along the edge
+        let span = card.map(|(along, x0, card_w)| {
+            let start = ((len - along) / 2.0 + x0).max(0.0);
+            (start, (start + card_w).min(len))
+        });
+        self.dock.card_span = span;
+        let spans = match span {
+            Some((start, end)) => vec![(0.0, start), (end, len - end)],
+            None => vec![(0.0, len)],
+        };
+        for (a, l) in spans.into_iter().filter(|&(_, l)| l > 0.0) {
+            let (a, l, t) = (a.floor() as i32, l.ceil() as i32, thick.ceil() as i32);
+            if upright { region.add(0, a, t, l) } else { region.add(a, 0, l, t) }
+        }
+        wl.set_input_region(Some(region.wl_region()));
+        wl.commit();
+    }
+
     /// The strip's size from the compositor: an invisible pixel stretched over it.
     pub(super) fn dock_sensor_configured(&mut self, w: u32, h: u32) {
         let Some(sensor) = self.dock.sensor.as_mut() else { return };
@@ -172,6 +217,7 @@ impl App {
         sensor.surf.h = h.max(1) as f32;
         sensor.surf.configured = true;
         desk::present_fill(&mut sensor.surf, crate::theme::Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }, &mut self.pool);
+        self.dock_region();
     }
 
     /// The desktop files again, now and then (apps get installed): on the services thread.
@@ -209,6 +255,8 @@ impl App {
         };
         log::trace!("dock region {:?} (out: {}, surface {w}×{h})", g.frame().rect(a, c, la, lc), self.dock.shown);
         self.panel_input(index, &[g.frame().rect(a, c, la, lc)]);
+        let card = (self.dock.shown && self.panels[index].surf.configured).then_some((g.along(w, h), x0, card_w));
+        self.dock_sensor_region(card);
         // At once, not with the next frame: it may be a while coming (or never, if nothing
         // changes on the dock), and until then the old region would still say in or out
         if self.panels[index].surf.configured
@@ -284,12 +332,14 @@ impl App {
         let wait = self.config.dock.show_delay.min(1000) as u64;
         if wait == 0 || self.dock.shown {
             self.dock_show(true);
+            self.dock_beside();
             return;
         }
         let generation = self.dock.show_gen;
         let _ = self.handle.insert_source(Timer::from_duration(Duration::from_millis(wait)), move |_, _, app| {
             if app.dock.show_gen == generation && app.dock.on_sensor {
                 app.dock_show(true);
+                app.dock_beside();
             }
             TimeoutAction::Drop
         });
@@ -302,12 +352,48 @@ impl App {
             return;
         }
         let generation = self.dock.hide_gen;
+        self.dock.armed = Some(generation);
         let _ = self.handle.insert_source(Timer::from_duration(after), move |_, _, app| {
-            if app.dock.hide_gen == generation && !app.dock_busy() {
-                app.dock_show(false);
+            if app.dock.hide_gen == generation {
+                app.dock.armed = None;
+                if !app.dock_busy() {
+                    app.dock_show(false);
+                }
             }
             TimeoutAction::Drop
         });
+    }
+
+    /// The pointer on the strip while the dock is out: beside the card that's not on the dock,
+    /// so it goes after the usual wait, as if the pointer had left. (Under the card, before the
+    /// compositor sees the strip's hole there, it is on the dock: `dock_busy`.)
+    fn dock_beside(&mut self) {
+        if !self.dock.shown || self.dock_busy() || self.dock.armed == Some(self.dock.hide_gen) {
+            return;
+        }
+        log::debug!("dock: the pointer is on the edge beside it");
+        self.dock_hide_later(self.hide_after());
+    }
+
+    /// The pointer's own motion: pushing on against the edge (where the cursor can't go) brings
+    /// the dock out at once, as with the Mac's, even after it went down under a resting pointer.
+    pub(super) fn dock_push(&mut self, dx: f32, dy: f32) {
+        if !self.dock.on_sensor || self.dock.shown {
+            return;
+        }
+        let toward = match self.dock_geometry().edge {
+            dock::Edge::Bottom => dy,
+            dock::Edge::Top => -dy,
+            dock::Edge::Left => -dx,
+            dock::Edge::Right => dx,
+        };
+        self.dock.push = (self.dock.push + toward).max(0.0);
+        if self.dock.push >= PUSH {
+            self.dock.push = 0.0;
+            self.dock.show_gen += 1;
+            self.dock_show(true);
+            self.dock_beside();
+        }
     }
 
     pub(super) fn dock_menu_closed(&mut self) {
@@ -317,7 +403,12 @@ impl App {
     }
 
     fn dock_busy(&self) -> bool {
-        self.dock.inside || self.dock.on_sensor || self.dock.carry.is_some() || self.dock.press.is_some() || self.desk_menu.as_ref().is_some_and(|m| m.widget.as_deref().is_some_and(|w| w.starts_with("dock:")))
+        self.dock.inside || self.dock_on_card() || self.dock.carry.is_some() || self.dock.press.is_some() || self.desk_menu.as_ref().is_some_and(|m| m.widget.as_deref().is_some_and(|w| w.starts_with("dock:")))
+    }
+
+    /// The pointer on the strip, where the card is.
+    fn dock_on_card(&self) -> bool {
+        self.dock.on_sensor && self.dock.card_span.is_some_and(|(start, end)| (start..end).contains(&self.dock.along))
     }
 
     /// `msg dock [show|hide]`, else up or down.
@@ -341,12 +432,23 @@ impl App {
     pub(super) fn dock_pointer(&mut self, event: &PointerEvent) -> bool {
         if self.dock.sensor.as_ref().is_some_and(|s| s.surf.is(&event.surface)) {
             log::trace!("dock edge: {:?}", event.kind);
+            self.dock.along = match self.dock_geometry().edge {
+                dock::Edge::Left | dock::Edge::Right => event.position.1 as f32,
+                _ => event.position.0 as f32,
+            };
             match event.kind {
+                // While it's out the strip is only beside the card: not the dock
                 PointerEventKind::Enter { .. } => {
                     self.dock.on_sensor = true;
-                    self.dock.hide_gen += 1;
-                    self.dock_show_soon();
+                    self.dock.push = 0.0;
+                    if self.dock.shown {
+                        self.dock_beside();
+                    } else {
+                        self.dock.hide_gen += 1;
+                        self.dock_show_soon();
+                    }
                 }
+                PointerEventKind::Motion { .. } if self.dock.shown => self.dock_beside(),
                 PointerEventKind::Leave { .. } => {
                     self.dock.on_sensor = false;
                     // Gone before the wait was over: it was passing by

@@ -1,0 +1,61 @@
+# A release for every version tag (git tag v0.1.0 && git push origin v0.1.0): the program built
+# for x86_64 Linux, packed with what install.sh puts beside it, and its checksum. install.sh
+# takes it from there; without one it builds from source.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build and release (it must exist)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    # Ubuntu 22.04's glibc (2.35) is old enough for the program to run on most current distros
+    runs-on: ubuntu-22.04
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      ASSET: asterism-x86_64-linux.tar.gz
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxkbcommon-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --release --locked
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Package
+        run: |
+          mkdir -p dist/asterism/contrib dist/asterism/assets/logo
+          cp target/release/asterism dist/asterism/
+          cp contrib/asterism.service contrib/asterism-settings.desktop dist/asterism/contrib/
+          cp assets/logo/asterism.svg dist/asterism/assets/logo/
+          cp config.example.toml README.md LICENSE dist/asterism/
+          tar -C dist -czf "$ASSET" asterism
+          sha256sum "$ASSET" > "$ASSET.sha256"
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" "$ASSET.sha256" --clobber
+          else
+            gh release create "$TAG" "$ASSET" "$ASSET.sha256" --title "Asterism $TAG" --generate-notes
+          fi

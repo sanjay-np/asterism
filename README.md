@@ -43,26 +43,45 @@ tiny-skia, and uses no GTK, Qt or QML.
 
 ### 1. Install
 
-**Arch Linux** (AUR, built from the latest commit):
+One line, as your own user (no root needed):
 
 ```sh
-paru -S asterism-git        # or: yay -S asterism-git
+curl -fsSL https://raw.githubusercontent.com/sanjay-np/asterism/main/install.sh | sh
 ```
 
-This installs `/usr/bin/asterism`, a Settings entry for your app launcher, a systemd user unit
-and `/usr/share/doc/asterism/config.example.toml`. Optional features list the packages they need
-(`pacman -Qi asterism-git`).
+It installs the program to `~/.local/bin/asterism`, Settings in your app launcher with its
+icon, a systemd user unit (not enabled), and a starting `~/.config/asterism/config.toml` if you
+have none. It uses the prebuilt program from the latest release, and builds from source when
+there's none for your machine (that needs [Rust](https://rustup.rs) 1.88 or newer, git, a C
+compiler and libxkbcommon's development files; the script says what's missing). It never
+touches your compositor's config, and ends by printing the lines to add there.
 
-**From source** (Rust 1.88 or newer, and libxkbcommon):
+Options go after `sh -s --`, for example `… | sh -s -- --source`:
+
+| Option | Does |
+|---|---|
+| `--source` | Build from source even when a release exists |
+| `--version v0.1.0` | Install that release instead of the latest |
+| `--prefix DIR` | Install under `DIR` instead of `~/.local` |
+| `--uninstall` | Remove what it installed (add `--purge` to remove your settings too) |
+
+<details>
+<summary>Other ways: the AUR, or building by hand</summary>
+
+**Arch Linux** (AUR, built from the latest commit): `paru -S asterism-git` (or `yay`). It
+installs `/usr/bin/asterism` and the same files system-wide.
+
+**By hand** (Rust 1.88 or newer, and libxkbcommon):
 
 ```sh
 git clone https://github.com/sanjay-np/asterism.git && cd asterism
 cargo build --release
 install -Dm755 target/release/asterism ~/.local/bin/asterism
-# Optional: Settings in your app launcher, with its icon
 install -Dm644 contrib/asterism-settings.desktop ~/.local/share/applications/asterism-settings.desktop
 install -Dm644 assets/logo/asterism.svg ~/.local/share/icons/hicolor/scalable/apps/asterism.svg
 ```
+
+</details>
 
 ### 2. Start it with your session
 
@@ -71,7 +90,7 @@ Stop your previous bar or shell from starting, then add Asterism.
 **niri** (give the full path; niri may not have `~/.local/bin` on its `PATH`):
 
 ```kdl
-spawn-at-startup "/usr/bin/asterism"   // or "/home/you/.local/bin/asterism"
+spawn-at-startup "/home/you/.local/bin/asterism"   // from the AUR: "/usr/bin/asterism"
 ```
 
 **Hyprland:** `exec-once = asterism` (hyprlang), or `hl.exec_cmd("asterism")` in a
@@ -80,7 +99,6 @@ spawn-at-startup "/usr/bin/asterism"   // or "/home/you/.local/bin/asterism"
 **systemd** (any compositor that starts `graphical-session.target`):
 
 ```sh
-install -Dm644 contrib/asterism.service ~/.config/systemd/user/asterism.service   # not needed from the AUR
 systemctl --user enable --now asterism.service
 ```
 
@@ -104,13 +122,13 @@ control centre's Wallpaper tile, and the colours follow it.
 **Coming from another shell?** If your lid switch was set to make the old shell lock, change it
 to a plain `systemctl suspend`: Asterism locks before every sleep by itself.
 
-**Updating:** `paru -Syu`, or pull, rebuild and run the `install` line again, then restart the
-shell with `pkill -x asterism; setsid -f asterism`. Apps you started, and an open lock screen,
-keep running.
+**Updating:** run the install line again (it keeps your settings), then restart the shell with
+`pkill -x asterism; setsid -f ~/.local/bin/asterism`. Apps you started, and an open lock
+screen, keep running. From the AUR: `paru -Syu`.
 
-**Uninstalling:** remove the package (or `~/.local/bin/asterism` and the two optional files),
-the `spawn-at-startup` line or the systemd unit, and `~/.config/asterism`,
-`~/.local/state/asterism` and `~/.cache/asterism` if you want your settings gone too.
+**Uninstalling:** `curl -fsSL https://raw.githubusercontent.com/sanjay-np/asterism/main/install.sh | sh -s -- --uninstall`
+(add `--purge` to remove your settings too), then take Asterism out of your compositor's startup
+and keybindings.
 
 ## Highlights
 

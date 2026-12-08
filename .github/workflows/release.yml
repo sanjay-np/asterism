@@ -1,31 +1,59 @@
-# A release for every version tag (git tag v0.1.0 && git push origin v0.1.0): the program built
-# for x86_64 Linux, packed with what install.sh puts beside it, and its checksum. install.sh
-# takes it from there; without one it builds from source.
+# Releases, built for x86_64 Linux and packed with what install.sh puts beside the program:
+#
+# - every push to main that changes more than the docs: an automatic release tagged
+#   v<Cargo.toml version>-build.<run number> (e.g. v0.1.0-build.12), marked latest, so the
+#   installer always gets what's on main; only the newest few automatic ones are kept;
+# - a version tag you push yourself (git tag v0.2.0 && git push origin v0.2.0): a release by that
+#   name, kept for good.
+#
+# Tags this workflow makes don't start it again: GitHub doesn't run workflows for events made
+# with its own token.
 name: Release
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
+    paths-ignore:
+      - "README.md"
+      - "AGENTS.md"
+      - "screenshots/**"
+      - "packaging/**"
+      - "**.md"
   workflow_dispatch:
-    inputs:
-      tag:
-        description: "Tag to build and release (it must exist)"
-        required: true
 
 permissions:
   contents: write
 
+# One release at a time, in the order of the pushes
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  ASSET: asterism-x86_64-linux.tar.gz
+  # How many automatic releases to keep
+  KEEP: 5
+
 jobs:
-  build:
+  release:
     # Ubuntu 22.04's glibc (2.35) is old enough for the program to run on most current distros
     runs-on: ubuntu-22.04
-    env:
-      TAG: ${{ github.event.inputs.tag || github.ref_name }}
-      ASSET: asterism-x86_64-linux.tar.gz
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.TAG }}
+
+      - name: Name the release
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then
+            echo "TAG=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+            echo "TITLE=Asterism ${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+            echo "AUTOMATIC=0" >> "$GITHUB_ENV"
+          else
+            echo "TAG=v${version}-build.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+            echo "TITLE=Asterism ${version} (build ${GITHUB_RUN_NUMBER})" >> "$GITHUB_ENV"
+            echo "AUTOMATIC=1" >> "$GITHUB_ENV"
+          fi
 
       - name: Install build dependencies
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxkbcommon-dev pkg-config
@@ -57,5 +85,19 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ASSET" "$ASSET.sha256" --clobber
           else
-            gh release create "$TAG" "$ASSET" "$ASSET.sha256" --title "Asterism $TAG" --generate-notes
+            gh release create "$TAG" "$ASSET" "$ASSET.sha256" \
+              --target "$GITHUB_SHA" --title "$TITLE" --generate-notes --latest
           fi
+
+      - name: Keep only the newest automatic releases
+        if: env.AUTOMATIC == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --limit 200 --json tagName,createdAt \
+            --jq 'sort_by(.createdAt) | reverse | .[].tagName' \
+            | grep -- '-build\.' \
+            | tail -n +"$((KEEP + 1))" \
+            | while read -r old; do
+                gh release delete "$old" --yes --cleanup-tag
+              done

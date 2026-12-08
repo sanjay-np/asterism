@@ -51,8 +51,8 @@ curl -fsSL https://raw.githubusercontent.com/sanjay-np/asterism/main/install.sh 
 
 It installs the program to `~/.local/bin/asterism`, Settings in your app launcher with its
 icon, a systemd user unit (not enabled), and a starting `~/.config/asterism/config.toml` if you
-have none. It uses the prebuilt program from the latest release, and builds from source when
-there's none for your machine (that needs [Rust](https://rustup.rs) 1.88 or newer, git, a C
+have none. It uses the prebuilt program from the latest release (one is built from every change
+to `main`), and builds from source when there's none for your machine (that needs [Rust](https://rustup.rs) 1.88 or newer, git, a C
 compiler and libxkbcommon's development files; the script says what's missing). It never
 touches your compositor's config, and ends by printing the lines to add there.
 

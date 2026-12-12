@@ -46,6 +46,8 @@ pub(super) struct DockState {
     pub armed: Option<u64>,
     /// How far the pointer has pushed on against the edge while the dock is in.
     pub push: f32,
+    /// When it last came up: the pointer gets `REACH` from then to get to it.
+    pub came: Option<Instant>,
 }
 
 /// The strip along the dock's edge of the screen. It's above the dock (made after it), so the
@@ -70,6 +72,11 @@ const PUSH: f32 = 40.0;
 /// `[dock] hide_delay`).
 const SHOW_FOR: Duration = Duration::from_secs(3);
 
+/// Brought out from somewhere along the edge, the card may be half a screen away: it stays at
+/// least this long after coming up, so the pointer can get there before it goes. (With only
+/// `hide_delay` it went down while the pointer was still on its way.)
+const REACH: Duration = Duration::from_millis(1500);
+
 impl App {
     pub(super) fn dock_items(&self) -> Vec<dock::Item> {
         let mut items = dock::items(&self.config.dock.pinned, &self.model.compositor.workspaces, &self.model.apps);
@@ -81,6 +88,13 @@ impl App {
 
     fn hide_after(&self) -> Duration {
         Duration::from_millis(self.config.dock.hide_delay.clamp(100, 5000) as u64)
+    }
+
+    /// The wait before going down while the pointer is on its way to the dock but not on it
+    /// yet: the usual one, or what's left of `REACH` if it has only just come up.
+    fn hide_after_reaching(&self) -> Duration {
+        let left = self.dock.came.map_or(Duration::ZERO, |at| REACH.saturating_sub(at.elapsed()));
+        self.hide_after().max(left)
     }
 
     /// Always up, it keeps windows clear of its card (the room above it for names stays free).
@@ -317,6 +331,7 @@ impl App {
         }
         self.dock.shown = on;
         log::debug!("dock {}", if on { "up" } else { "down" });
+        self.dock.came = on.then(Instant::now);
         if on {
             self.send(Command::CountTrash);
             self.load_apps();
@@ -372,7 +387,7 @@ impl App {
             return;
         }
         log::debug!("dock: the pointer is on the edge beside it");
-        self.dock_hide_later(self.hide_after());
+        self.dock_hide_later(self.hide_after_reaching());
     }
 
     /// The pointer's own motion: pushing on against the edge (where the cursor can't go) brings
@@ -454,7 +469,7 @@ impl App {
                     // Gone before the wait was over: it was passing by
                     self.dock.show_gen += 1;
                     if !self.dock_busy() {
-                        self.dock_hide_later(self.hide_after());
+                        self.dock_hide_later(self.hide_after_reaching());
                     }
                 }
                 _ => {}
@@ -472,6 +487,7 @@ impl App {
         match event.kind {
             PointerEventKind::Enter { .. } => {
                 self.dock.inside = true;
+                self.dock.came = None;
                 self.dock.hide_gen += 1;
                 self.dock_show(true);
                 false
@@ -548,7 +564,7 @@ impl App {
                 self.dock.inside = false;
                 self.dock.on_sensor = false;
                 if self.dock.shown && !self.dock_busy() {
-                    self.dock_hide_later(self.hide_after());
+                    self.dock_hide_later(self.hide_after_reaching());
                 }
             }
             PointerEventKind::Press { .. } if self.dock.press.is_some() || self.dock.carry.is_some() => {

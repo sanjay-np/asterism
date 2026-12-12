@@ -847,7 +847,12 @@ pub fn write(path: &Path, keys: &[String], value: &Value) -> anyhow::Result<()> 
 
 /// Several values at once (the bar's three parts), in one read and one write of the file.
 pub fn write_all(path: &Path, writes: &[(Vec<String>, Value)]) -> anyhow::Result<()> {
-    let text = std::fs::read_to_string(path).unwrap_or_default();
+    // Only a missing file starts empty: any other failure to read it must not end in a new file
+    // holding just this one setting
+    let text = match std::fs::read_to_string(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        other => other?,
+    };
     let mut doc: toml_edit::DocumentMut = text.parse()?;
     for (keys, value) in writes {
         put(&mut doc, keys, value)?;
@@ -855,7 +860,7 @@ pub fn write_all(path: &Path, writes: &[(Vec<String>, Value)]) -> anyhow::Result
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(path, doc.to_string())?;
+    crate::config::write_whole(path, doc.to_string().as_bytes())?;
     Ok(())
 }
 

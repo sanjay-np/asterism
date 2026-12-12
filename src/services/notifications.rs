@@ -26,6 +26,8 @@ mod reason {
     pub const EXPIRED: u32 = 1;
     pub const DISMISSED: u32 = 2;
     pub const CLOSED: u32 = 3;
+    /// The spec's "undefined": pushed out of a full store.
+    pub const OTHER: u32 = 4;
 }
 
 #[derive(Default)]
@@ -54,17 +56,29 @@ fn rule_for(rules: &HashMap<String, AppRule>, app: &str, entry: &str) -> AppRule
 }
 
 /// "<b>Hi</b> &amp; welcome" → "Hi & welcome": the bar shows plain text.
+/// Only the spec's own tags are taken out: we don't offer markup, so most bodies are plain text,
+/// where "a < b and c > d" must stay as it is.
 fn plain(text: &str) -> String {
+    const TAGS: [&str; 6] = ["b", "i", "u", "a", "img", "br"];
     let mut out = String::with_capacity(text.len());
-    let mut in_tag = false;
-    for c in text.chars() {
-        match c {
-            '<' => in_tag = true,
-            '>' if in_tag => in_tag = false,
-            _ if !in_tag => out.push(c),
-            _ => {}
+    let mut rest = text;
+    while let Some(at) = rest.find('<') {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        let tag = after.find('>').map(|end| &after[..end]).filter(|inside| {
+            let name = inside.trim_start_matches('/').trim_end_matches('/');
+            let name = name.split(char::is_whitespace).next().unwrap_or("");
+            TAGS.iter().any(|t| t.eq_ignore_ascii_case(name))
+        });
+        match tag {
+            Some(inside) => rest = &after[inside.len() + 1..],
+            None => {
+                out.push('<');
+                rest = after;
+            }
         }
     }
+    out.push_str(rest);
     out.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&#39;", "'").replace("&amp;", "&").trim().to_string()
 }
 
@@ -77,7 +91,11 @@ fn raw_image(value: &Value<'_>) -> Option<Arc<Image>> {
     let alpha = f.get(3).and_then(|v| dbus::as_bool(v)).unwrap_or(false);
     let channels = number(5);
     let bytes = f.get(6).map(dbus::as_bytes).unwrap_or_default();
-    if width == 0 || height == 0 || channels < 3 || bytes.len() < stride * (height - 1) + width * channels {
+    // What an app says about its picture is checked before any memory is set aside for it: a
+    // stride of 0 with a huge height once passed the length check with three bytes, then asked
+    // for gigabytes
+    const MOST: usize = 4096;
+    if !(1..=MOST).contains(&width) || !(1..=MOST).contains(&height) || !(3..=4).contains(&channels) || stride < width * channels || bytes.len() < stride * (height - 1) + width * channels {
         return None;
     }
     let mut data = Vec::with_capacity(width * height * 4);
@@ -132,6 +150,7 @@ impl Daemon {
         actions: Vec<String>,
         hints: HashMap<String, OwnedValue>,
         expire_timeout: i32,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> u32 {
         // The picture: the one it carries, else its image path, its icon, its app's icon
         let carried = ["image-data", "image_data", "icon_data"].iter().find_map(|k| hints.get(*k)).and_then(|v| raw_image(v));
@@ -157,7 +176,7 @@ impl Daemon {
         };
         let urgency = hints.get("urgency").and_then(|v| dbus::as_f64(v)).unwrap_or(1.0) as u8;
         let flag = |key: &str| hints.get(key).and_then(|v| dbus::as_bool(v)).unwrap_or(false);
-        let id = {
+        let (id, pushed_out) = {
             let mut store = self.store.lock().unwrap();
             let id = if replaces_id != 0 && store.list.iter().any(|n| n.id == replaces_id) {
                 replaces_id
@@ -178,15 +197,22 @@ impl Daemon {
                 resident: flag("resident"),
                 transient: flag("transient"),
             };
+            let mut pushed_out = Vec::new();
             match store.list.iter().position(|n| n.id == id) {
                 Some(at) => store.list[at] = notification,
                 None => {
                     store.list.insert(0, notification);
-                    store.list.truncate(KEEP);
+                    if store.list.len() > KEEP {
+                        pushed_out = store.list.split_off(KEEP).into_iter().map(|n| n.id).collect();
+                    }
                 }
             }
-            id
+            (id, pushed_out)
         };
+        // The oldest, pushed out of a full store: their apps are told, as for any other close
+        for old in pushed_out {
+            let _ = Self::notification_closed(&emitter, old, reason::OTHER).await;
+        }
         // Silenced apps go straight to the centre, without a pop-up
         let _ = self.changes.send(if rule == AppRule::Silence { Change::Refresh } else { Change::Toast(id) });
         id
@@ -343,6 +369,26 @@ pub async fn run(out: Out, bus: Option<Connection>, own: bool, commands: Unbound
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_lying_about_its_size_is_refused() {
+        let picture = |w: i32, h: i32, stride: i32, bytes: Vec<u8>| Value::from((w, h, stride, false, 8i32, 3i32, bytes));
+        // 2×1, three bytes a pixel: read
+        assert!(raw_image(&picture(2, 1, 6, vec![255, 0, 0, 0, 255, 0])).is_some());
+        // A stride of 0 and a huge height: three bytes would have passed, then gigabytes asked for
+        assert!(raw_image(&picture(1, 1 << 30, 0, vec![1, 2, 3])).is_none());
+        assert!(raw_image(&picture(2, 1, 6, vec![255, 0, 0])).is_none());
+        assert!(raw_image(&picture(-2, 1, 6, vec![0; 6])).is_none());
+    }
+
+    #[test]
+    fn takes_out_markup_but_not_comparisons() {
+        assert_eq!(plain("<b>Hi</b> &amp; <i>welcome</i><br/>"), "Hi & welcome");
+        assert_eq!(plain("<a href=\"https://x.org\">link</a> <img src=\"a.png\" alt=\"\"/>"), "link");
+        assert_eq!(plain("if a < b and c > d"), "if a < b and c > d");
+        assert_eq!(plain("x <3 y"), "x <3 y");
+        assert_eq!(plain("&lt;b&gt; stays"), "<b> stays");
+    }
 
     #[test]
     fn rules_match_by_name_or_desktop_file() {

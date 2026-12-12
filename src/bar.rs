@@ -9,6 +9,10 @@ use crate::theme::{Icons, Rgba, Theme};
 use crate::ui::{Action, Animator, Ease, Piece, Prim};
 use std::collections::HashMap;
 
+/// The most workspaces shown: a hand-written `pages` past it would fill the bar with cells
+/// (Settings offers 4 to 10).
+const MOST_PAGES: u32 = 20;
+
 pub struct Ctx<'a> {
     pub model: &'a Model,
     pub config: &'a Config,
@@ -177,11 +181,11 @@ impl Ctx<'_> {
                 let next = on.last().map_or(1, |w| w.idx + 1);
                 cells.extend(on.into_iter().map(|w| (w.id, w.idx, Some(w.clone()))));
                 // Their ids are made up (below zero), so nothing takes them for real ones
-                cells.extend((next..=self.config.pages as i64).map(|idx| (-idx, idx, None)));
+                cells.extend((next..=self.config.pages.min(MOST_PAGES) as i64).map(|idx| (-idx, idx, None)));
             }
             _ => {
                 // Hyprland: a group of pages, the one holding this output's workspace
-                let pages = self.config.pages.max(1) as i64;
+                let pages = self.config.pages.clamp(1, MOST_PAGES) as i64;
                 let active = state.active_on.get(self.output).copied().unwrap_or(1).max(1);
                 let start = (active - 1) / pages * pages + 1;
                 for id in start..start + pages {

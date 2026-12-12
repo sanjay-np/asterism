@@ -100,7 +100,9 @@ fn processes() -> Vec<(u32, String, u64, u64, u32)> {
     let Ok(entries) = std::fs::read_dir("/proc") else { return list };
     for entry in entries.flatten() {
         let Some(pid) = entry.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
-        let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else { continue };
+        // Lossy: a name that isn't UTF-8 would otherwise leave the process out of the list
+        let Ok(stat) = std::fs::read(entry.path().join("stat")) else { continue };
+        let stat = String::from_utf8_lossy(&stat);
         // The name sits in parentheses and may hold spaces or parentheses itself
         let (Some(open), Some(close)) = (stat.find('('), stat.rfind(')')) else { continue };
         let mut name = stat[open + 1..close].to_string();

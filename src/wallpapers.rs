@@ -69,7 +69,7 @@ fn remember_at(file: &Path, chosen: &Path, configured: &str) {
     if let Some(dir) = file.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    if let Err(error) = std::fs::write(file, format!("{}\n{}\n", chosen.display(), configured)) {
+    if let Err(error) = crate::config::write_whole(file, format!("{}\n{}\n", chosen.display(), configured).as_bytes()) {
         log::warn!("couldn't remember the wallpaper: {error}");
     }
 }
@@ -119,7 +119,7 @@ fn remember_folder_at(file: &Path, dir: &Path) {
         let _ = std::fs::create_dir_all(parent);
     }
     let text: String = list.iter().map(|p| format!("{}\n", p.display())).collect();
-    if let Err(error) = std::fs::write(file, text) {
+    if let Err(error) = crate::config::write_whole(file, text.as_bytes()) {
         log::warn!("couldn't remember the wallpaper folder: {error}");
     }
 }

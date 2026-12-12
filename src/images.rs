@@ -22,6 +22,12 @@ pub fn decode(data: &[u8], max: u32) -> Option<Arc<Image>> {
 }
 
 pub fn load(path: &Path, max: u32) -> Option<Arc<Image>> {
+    // Only plain files of a picture's size: a path can come from any media player's cover art,
+    // and /dev/zero would be read until memory ran out
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > 256 << 20 {
+        return None;
+    }
     decode(&std::fs::read(path).ok()?, max)
 }
 

@@ -1096,7 +1096,8 @@ impl App {
         if let Update::Bluetooth(bluetooth) = update {
             let low = self.config.notifications.battery_low as i32;
             for device in bluetooth.devices.iter().filter(|d| d.connected && d.battery >= 0) {
-                if device.battery <= low && self.bt_warned.insert(device.path.clone()) {
+                // 0 turns the warnings off, as it does the laptop's
+                if low > 0 && device.battery <= low && self.bt_warned.insert(device.path.clone()) {
                     self.send(Command::Notify(crate::model::Note { summary: format!("{} is running low", device.name), body: format!("{}% left", device.battery), icon: "bluetooth".into(), ..Default::default() }));
                 } else if device.battery > low + 10 {
                     self.bt_warned.remove(&device.path);

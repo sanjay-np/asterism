@@ -62,6 +62,24 @@ pub fn socket_path() -> PathBuf {
 }
 
 /// What a line of words asks for.
+/// A request as it comes over the socket: one line. A picture's path is taken as written, not
+/// split into words and joined again (which would turn tabs and runs of spaces into one space).
+pub fn parse_line(line: &str) -> Result<Request, String> {
+    let line = line.trim_end_matches(['\n', '\r']);
+    let rest = line.trim_start();
+    if let Some(rest) = rest.strip_prefix("wallpaper")
+        && rest.starts_with(char::is_whitespace)
+        && let Some(rest) = rest.trim_start().strip_prefix("set")
+        && rest.starts_with(char::is_whitespace)
+    {
+        let path = rest.trim_start();
+        if !path.trim().is_empty() {
+            return Ok(Request::Wallpaper(WallpaperRequest::Set(path.to_string())));
+        }
+    }
+    parse(&line.split_whitespace().collect::<Vec<_>>())
+}
+
 pub fn parse(words: &[&str]) -> Result<Request, String> {
     let step = |w: Option<&&str>| -> Result<f32, String> {
         match w {
@@ -188,7 +206,16 @@ pub async fn serve(out: Out) {
         }
     };
     loop {
-        let Ok((stream, _)) = listener.accept().await else { continue };
+        let stream = match listener.accept().await {
+            Ok((stream, _)) => stream,
+            // A lasting failure (out of file descriptors) would otherwise spin a core and starve
+            // every other service on this thread
+            Err(error) => {
+                log::warn!("control socket: {error}");
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+        };
         let out = out.clone();
         tokio::spawn(async move {
             let (read, mut write) = stream.into_split();
@@ -201,7 +228,7 @@ pub async fn serve(out: Out) {
             let reply = if words == ["ping"] {
                 "pong".to_string()
             } else {
-                match parse(&words) {
+                match parse_line(&line) {
                     Ok(request) => {
                         out.send(Update::Request(request));
                         "ok".to_string()
@@ -231,6 +258,10 @@ mod tests {
         assert_eq!(parse(&["wallpaper", "random"]), Ok(Request::Wallpaper(WallpaperRequest::Step(0))));
         assert_eq!(parse(&["wallpaper", "set", "~/My", "Sea.png"]), Ok(Request::Wallpaper(WallpaperRequest::Set("~/My Sea.png".into()))));
         assert!(parse(&["wallpaper", "set"]).is_err());
+        assert_eq!(parse_line("wallpaper set /p/My  Art\tx.png\n"), Ok(Request::Wallpaper(WallpaperRequest::Set("/p/My  Art\tx.png".into()))));
+        assert!(parse_line("wallpaper set \n").is_err());
+        assert!(parse_line("wallpaperset x\n").is_err());
+        assert_eq!(parse_line("volume up\n"), Ok(Request::Volume(0.05)));
         assert_eq!(parse(&["timer", "25"]), Ok(Request::Timer(TimerAction::Countdown(1500))));
         assert_eq!(parse(&["timer", "1.5m"]), Ok(Request::Timer(TimerAction::Countdown(90))));
         assert!(parse(&["timer", "soon"]).is_err());

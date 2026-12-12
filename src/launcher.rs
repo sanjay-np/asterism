@@ -147,8 +147,20 @@ impl Apps {
 pub fn evaluate(text: &str) -> Option<f64> {
     struct Parser<'a> {
         chars: std::iter::Peekable<std::str::Chars<'a>>,
+        /// How deep the brackets, signs and functions go: each is a call, and a long run of
+        /// them (pasted, say) would otherwise overflow the stack and take the shell down.
+        depth: u32,
     }
     impl Parser<'_> {
+        fn deeper<T>(&mut self, inner: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+            if self.depth >= 64 {
+                return None;
+            }
+            self.depth += 1;
+            let value = inner(self);
+            self.depth -= 1;
+            value
+        }
         fn space(&mut self) {
             while self.chars.peek().is_some_and(|c| c.is_whitespace()) {
                 self.chars.next();
@@ -202,6 +214,9 @@ pub fn evaluate(text: &str) -> Option<f64> {
             Some(base)
         }
         fn unary(&mut self) -> Option<f64> {
+            self.deeper(Self::unary_here)
+        }
+        fn unary_here(&mut self) -> Option<f64> {
             self.space();
             match self.chars.peek() {
                 Some('-') => {
@@ -216,6 +231,9 @@ pub fn evaluate(text: &str) -> Option<f64> {
             }
         }
         fn atom(&mut self) -> Option<f64> {
+            self.deeper(Self::atom_here)
+        }
+        fn atom_here(&mut self) -> Option<f64> {
             self.space();
             let c = *self.chars.peek()?;
             if c == '(' {
@@ -281,7 +299,7 @@ pub fn evaluate(text: &str) -> Option<f64> {
             None
         }
     }
-    let mut parser = Parser { chars: text.chars().peekable() };
+    let mut parser = Parser { chars: text.chars().peekable(), depth: 0 };
     let value = parser.expression()?;
     parser.space();
     (parser.chars.next().is_none() && value.is_finite()).then_some(value)
@@ -600,7 +618,7 @@ impl Launcher {
                 if let Some(dir) = path.parent() {
                     let _ = std::fs::create_dir_all(dir);
                 }
-                let _ = std::fs::write(path, serde_json::to_string(&self.counts).unwrap_or_default());
+                let _ = crate::config::write_whole(&path, serde_json::to_string(&self.counts).unwrap_or_default().as_bytes());
             }
             Hit::Maths(_, result) => {
                 if crate::config::command_available("wl-copy") {
@@ -935,6 +953,10 @@ mod tests {
         assert_eq!(evaluate("10 % 4"), Some(2.0));
         assert_eq!(evaluate("2^-1"), Some(0.5));
         assert_eq!(evaluate("1/0"), None);
+        // Too deep to be a sum anyone types: refused, not a crash
+        assert_eq!(evaluate(&format!("{}1{}", "(".repeat(100_000), ")".repeat(100_000))), None);
+        assert_eq!(evaluate(&format!("{}1", "-".repeat(100_000))), None);
+        assert_eq!(evaluate(&format!("{}1{}", "(".repeat(20), ")".repeat(20))), Some(1.0));
         assert_eq!(evaluate("2+"), None);
         assert_eq!(format_number(0.1 + 0.2), "0.3");
         assert_eq!(format_number(42.0), "42");

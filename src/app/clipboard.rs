@@ -76,7 +76,9 @@ impl Dispatch2<ExtDataControlSourceV1, App> for SourceData {
 }
 
 /// A selection read in: what it was offered as, and its bytes.
-pub(super) type ClipRead = (String, Vec<u8>);
+/// A selection as read: its type, its bytes, and for a picture its thumbnail, decoded on the
+/// reading thread (a big picture would hold up the Wayland thread for a while).
+pub(super) type ClipRead = (String, Vec<u8>, Option<std::sync::Arc<crate::model::Image>>);
 
 impl App {
     /// The device is per seat: made once the seat is known.
@@ -114,18 +116,27 @@ impl App {
         std::thread::spawn(move || {
             let mut bytes = Vec::new();
             let _ = std::fs::File::from(reader).take(LIMIT as u64).read_to_end(&mut bytes);
-            if !bytes.is_empty() {
-                let _ = sender.send((mime, bytes));
+            if bytes.is_empty() {
+                return;
             }
+            let thumb = if mime.starts_with("image/") {
+                let thumb = crate::images::decode(&bytes, 160);
+                crate::images::give_back_memory();
+                match thumb {
+                    Some(thumb) => Some(thumb),
+                    None => return,
+                }
+            } else {
+                None
+            };
+            let _ = sender.send((mime, bytes, thumb));
         });
     }
 
     /// Bytes from a selection: into the history.
-    pub(super) fn clipboard_read(&mut self, (mime, bytes): ClipRead) {
-        let content = if mime.starts_with("image/") {
-            let Some(thumb) = crate::images::decode(&bytes, 160) else { return };
+    pub(super) fn clipboard_read(&mut self, (_mime, bytes, thumb): ClipRead) {
+        let content = if let Some(thumb) = thumb {
             let (width, height) = png_size(&bytes).unwrap_or((thumb.width, thumb.height));
-            crate::images::give_back_memory();
             Content::Image { png: std::sync::Arc::new(bytes), thumb, width, height }
         } else {
             Content::Text(String::from_utf8_lossy(&bytes).into_owned())

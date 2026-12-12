@@ -146,16 +146,18 @@ async fn fetch_art(url: &str) -> Option<std::sync::Arc<crate::model::Image>> {
         url.hash(&mut hasher);
         let file = cache.join(format!("{:016x}", hasher.finish()));
         if !file.exists() {
+            // Fetched under another name and renamed when whole: a download cut short (the shell
+            // restarted mid-way) would otherwise stay as the song's art for good
+            let part = file.with_extension("part");
             let ok = tokio::process::Command::new("curl")
                 .args(["-sfL", "--max-time", "10", "--max-filesize", "8000000", "-o"])
-                .arg(&file)
+                .arg(&part)
                 .arg(url)
                 .status()
                 .await
-                .ok()?
-                .success();
-            if !ok {
-                let _ = std::fs::remove_file(&file);
+                .is_ok_and(|status| status.success());
+            if !ok || std::fs::rename(&part, &file).is_err() {
+                let _ = std::fs::remove_file(&part);
                 return None;
             }
         }
@@ -171,11 +173,15 @@ fn percent_decode(text: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
+        // Bytes, not a slice of the text: the two after a % may cut through a character (a
+        // panic), and from_str_radix alone would take a sign ("%+f")
         if bytes[i] == b'%'
             && i + 2 < bytes.len()
-            && let Ok(byte) = u8::from_str_radix(&text[i + 1..i + 3], 16)
+            && bytes[i + 1].is_ascii_hexdigit()
+            && bytes[i + 2].is_ascii_hexdigit()
         {
-            out.push(byte);
+            let hex = |b: u8| (b as char).to_digit(16).unwrap_or(0) as u8;
+            out.push(hex(bytes[i + 1]) << 4 | hex(bytes[i + 2]));
             i += 3;
             continue;
         }

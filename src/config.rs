@@ -408,7 +408,7 @@ pub struct DockSettings {
 
 impl Default for DockSettings {
     fn default() -> Self {
-        Self { enabled: true, pinned: Vec::new(), size: 44, magnify: true, launcher: true, trash: true, autohide: true, show_delay: 200, hide_delay: 300, running: true, corners: "rounded".into(), background: "card".into(), position: "bottom".into(), attached: false, indicator: "dots".into(), separators: true }
+        Self { enabled: true, pinned: Vec::new(), size: 44, magnify: true, launcher: true, trash: true, autohide: true, show_delay: 200, hide_delay: 600, running: true, corners: "rounded".into(), background: "card".into(), position: "bottom".into(), attached: false, indicator: "dots".into(), separators: true }
     }
 }
 
@@ -748,35 +748,60 @@ pub fn expand_home(path: &str) -> PathBuf {
     }
 }
 
+/// Writes a file whole or not at all: into a new file beside it, then renamed over it, so
+/// whatever reads it meanwhile (the config's poll every 2 s) never sees half of it. A link (a
+/// dotfiles manager's) is followed, so the file it points at is the one replaced.
+pub fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let temp = target.with_file_name(format!(".{name}.{}.new", std::process::id()));
+    let written = (|| {
+        let mut file = std::fs::File::create(&temp)?;
+        // The old file's permissions, not the umask's
+        if let Ok(meta) = std::fs::metadata(&target) {
+            file.set_permissions(meta.permissions())?;
+        }
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        std::fs::rename(&temp, &target)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written
+}
+
 pub fn home() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
 }
 
 impl Config {
     /// Reads the file; a missing file is the defaults, a broken one is reported and the defaults used.
+    /// The config, or the defaults if it can't be read (said in the log).
     pub fn load(path: &Path) -> Self {
-        let mut config = Self::read(path);
+        Self::try_load(path).unwrap_or_else(|error| {
+            log::error!("{error}");
+            Self::finished(Config::default())
+        })
+    }
+
+    /// The config as the file says it (no file: the defaults), or why it can't be read. A
+    /// reload uses this to keep the settings it has while the file is mid-edit.
+    pub fn try_load(path: &Path) -> Result<Self, String> {
+        let config = match std::fs::read_to_string(path) {
+            Ok(text) => toml::from_str::<Config>(&text).map_err(|error| format!("{}: {error}", path.display()))?.sanitized(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Config::default(),
+            Err(error) => return Err(format!("{}: {error}", path.display())),
+        };
+        Ok(Self::finished(config))
+    }
+
+    fn finished(mut config: Self) -> Self {
         // A picture chosen in the wallpaper changer stands in for the config's
         config.wallpaper.configured = config.wallpaper.image.clone();
         crate::wallpapers::apply_chosen(&mut config.wallpaper);
         config
-    }
-
-    fn read(path: &Path) -> Self {
-        match std::fs::read_to_string(path) {
-            Ok(text) => match toml::from_str::<Config>(&text) {
-                Ok(config) => config.sanitized(),
-                Err(error) => {
-                    log::error!("{}: {error}", path.display());
-                    Config::default()
-                }
-            },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Config::default(),
-            Err(error) => {
-                log::error!("{}: {error}", path.display());
-                Config::default()
-            }
-        }
     }
 
     fn sanitized(mut self) -> Self {
@@ -831,4 +856,40 @@ pub fn command_available(command: &str) -> bool {
         }
         dirs.iter().any(|dir| dir.join(program).is_file())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_whole_files_through_links() {
+        let dir = std::env::temp_dir().join(format!("asterism-write-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("dotfiles")).unwrap();
+        let real = dir.join("dotfiles/config.toml");
+        std::fs::write(&real, "old").unwrap();
+        let link = dir.join("config.toml");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        write_whole(&link, b"new").unwrap();
+        // The link stays a link, the file it points at has the new text, nothing is left over
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "new");
+        assert_eq!(std::fs::read_dir(dir.join("dotfiles")).unwrap().count(), 1);
+        // A missing file is made
+        write_whole(&dir.join("fresh"), b"x").unwrap();
+        assert_eq!(std::fs::read(dir.join("fresh")).unwrap(), b"x");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_config_with_a_mistake_is_an_error_not_the_defaults() {
+        let dir = std::env::temp_dir().join(format!("asterism-config-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "style = \"frame\"\n[lock\n").unwrap();
+        assert!(Config::try_load(&path).is_err());
+        assert!(Config::try_load(&dir.join("none.toml")).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

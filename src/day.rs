@@ -34,21 +34,61 @@ pub fn folder(configured: &str) -> PathBuf {
 /// The tasks in a Markdown checklist: `- [ ] to do`, `- [x] done` (`*` too, any case of x); a
 /// plain `- item` is a task not done. Headings, blank lines and anything else are passed over.
 pub fn parse_tasks(text: &str) -> Vec<Task> {
-    text.lines()
-        .filter_map(|line| {
-            let line = line.trim();
-            let rest = line.strip_prefix("- ").or_else(|| line.strip_prefix("* "))?.trim_start();
-            let (done, text) = if let Some(rest) = rest.strip_prefix("[ ]") {
-                (false, rest)
-            } else if let Some(rest) = rest.strip_prefix("[x]").or_else(|| rest.strip_prefix("[X]")) {
-                (true, rest)
-            } else {
-                (false, rest)
-            };
-            let text = text.trim();
-            (!text.is_empty()).then(|| Task { text: text.to_string(), done })
-        })
-        .collect()
+    text.lines().filter_map(|line| task_line(line).map(|(_, task, _)| task)).collect()
+}
+
+/// One line read as a task: what comes before its box (indent and bullet), the task, and whether
+/// it had a box at all (a plain `- item` has none).
+fn task_line(line: &str) -> Option<(&str, Task, bool)> {
+    let trimmed = line.trim_start();
+    let indent = &line[..line.len() - trimmed.len()];
+    let trimmed = trimmed.trim_end();
+    let rest = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* "))?.trim_start();
+    let lead = &line[..indent.len() + 2];
+    let (done, text, boxed) = if let Some(rest) = rest.strip_prefix("[ ]") {
+        (false, rest, true)
+    } else if let Some(rest) = rest.strip_prefix("[x]").or_else(|| rest.strip_prefix("[X]")) {
+        (true, rest, true)
+    } else {
+        (false, rest, false)
+    };
+    let text = text.trim();
+    (!text.is_empty()).then(|| (lead, Task { text: text.to_string(), done }, boxed))
+}
+
+/// The tasks written into the file as it is now, so the shell never drops what it doesn't
+/// read: headings, prose, blank lines and indentation stay. Each task line of the file keeps
+/// its place if the task is still there (its box ticked or not as the task is now), and goes
+/// if it was removed; new tasks go after the last task line. Tasks are matched by their words,
+/// in order, which holds because the panel only ticks, removes and adds at the end.
+pub fn merge_tasks(file: &str, tasks: &[Task]) -> String {
+    if file.trim().is_empty() {
+        return write_tasks(tasks);
+    }
+    let mut used = vec![false; tasks.len()];
+    let mut out: Vec<String> = Vec::new();
+    let mut after_last_task = None;
+    for line in file.lines() {
+        let Some((lead, old, boxed)) = task_line(line) else {
+            out.push(line.to_string());
+            continue;
+        };
+        let Some(index) = (0..tasks.len()).find(|&i| !used[i] && tasks[i].text == old.text) else { continue };
+        used[index] = true;
+        let task = &tasks[index];
+        if task.done == old.done && (boxed || !task.done) {
+            out.push(line.to_string());
+        } else {
+            out.push(format!("{lead}{} {}", if task.done { "[x]" } else { "[ ]" }, task.text));
+        }
+        after_last_task = Some(out.len());
+    }
+    let new: Vec<String> = tasks.iter().zip(&used).filter(|(_, used)| !**used).map(|(task, _)| format!("- {} {}", if task.done { "[x]" } else { "[ ]" }, task.text.trim())).collect();
+    let at = after_last_task.unwrap_or(out.len());
+    out.splice(at..at, new);
+    let mut text = out.join("\n");
+    text.push('\n');
+    text
 }
 
 /// The tasks as the checklist file says them.
@@ -62,22 +102,39 @@ pub fn write_tasks(tasks: &[Task]) -> String {
     out
 }
 
-/// Both files, read from the folder (missing ones are empty).
-pub fn load(dir: &Path) -> Day {
-    let tasks = std::fs::read_to_string(dir.join("todo.md")).map(|t| parse_tasks(&t)).unwrap_or_default();
-    let notes = std::fs::read_to_string(dir.join("notes.md")).unwrap_or_default();
-    Day { tasks, notes: notes.trim_end().to_string(), loaded: true }
+/// A file's text; a missing one is empty, any other failure (not text, no permission, a folder
+/// not mounted yet) an error.
+fn read(path: &Path) -> std::io::Result<String> {
+    match std::fs::read_to_string(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        other => other,
+    }
 }
 
-/// Both files, written to the folder (made if need be).
+/// Both files, read from the folder (missing ones are empty). If either can't be read, the day
+/// isn't `loaded`, so nothing is ever written back over files the shell couldn't see.
+pub fn load(dir: &Path) -> Day {
+    match (read(&dir.join("todo.md")), read(&dir.join("notes.md"))) {
+        (Ok(tasks), Ok(notes)) => Day { tasks: parse_tasks(&tasks), notes: notes.trim_end().to_string(), loaded: true },
+        (Err(error), _) | (_, Err(error)) => {
+            log::warn!("couldn't read the day panel's files in {}: {error}; they won't be written", dir.display());
+            Day::default()
+        }
+    }
+}
+
+/// Both files, written to the folder (made if need be). The checklist is merged into the file
+/// as it is now (`merge_tasks`), and left alone if it can't be read.
 pub fn save(dir: &Path, day: &Day) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    std::fs::write(dir.join("todo.md"), write_tasks(&day.tasks))?;
+    let todo = dir.join("todo.md");
+    let file = read(&todo)?;
+    crate::config::write_whole(&todo, merge_tasks(&file, &day.tasks).as_bytes())?;
     let mut notes = day.notes.trim_end().to_string();
     if !notes.is_empty() {
         notes.push('\n');
     }
-    std::fs::write(dir.join("notes.md"), notes)
+    crate::config::write_whole(&dir.join("notes.md"), notes.as_bytes())
 }
 
 #[cfg(test)]
@@ -96,6 +153,30 @@ mod tests {
         let tasks = vec![Task { text: "One".into(), done: false }, Task { text: "Two".into(), done: true }];
         assert_eq!(parse_tasks(&write_tasks(&tasks)), tasks);
         assert_eq!(write_tasks(&tasks), "# To do\n\n- [ ] One\n- [x] Two\n");
+    }
+
+    #[test]
+    fn keeps_what_it_does_not_read() {
+        let file = "# Week\n\nSome words about it.\n\n## Home\n- [ ] Water plants\n  - [ ] Buy soil\n- Call the bank\n\n## Work\n* [X] Slides\n- [ ] Review\n\nThe end.\n";
+        let mut tasks = parse_tasks(file);
+        tasks[2].done = true; // Call the bank
+        tasks.retain(|t| t.text != "Slides");
+        tasks.push(Task { text: "New one".into(), done: false });
+        assert_eq!(merge_tasks(file, &tasks), "# Week\n\nSome words about it.\n\n## Home\n- [ ] Water plants\n  - [ ] Buy soil\n- [x] Call the bank\n\n## Work\n- [ ] Review\n- [ ] New one\n\nThe end.\n");
+        // Unchanged, the file comes back as it was; empty, it's written plainly
+        assert_eq!(merge_tasks(file, &parse_tasks(file)), file);
+        assert_eq!(merge_tasks("", &tasks[..1]), "# To do\n\n- [ ] Water plants\n");
+    }
+
+    #[test]
+    fn leaves_files_it_cannot_read() {
+        let dir = std::env::temp_dir().join(format!("asterism-day-bad-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("todo.md"), b"- [ ] caf\xe9\n").unwrap();
+        assert!(!load(&dir).loaded);
+        assert!(save(&dir, &Day { loaded: true, ..Day::default() }).is_err());
+        assert_eq!(std::fs::read(dir.join("todo.md")).unwrap(), b"- [ ] caf\xe9\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

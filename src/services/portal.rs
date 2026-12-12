@@ -53,10 +53,11 @@ pub fn path_of(uri: &str) -> Option<PathBuf> {
     while i < bytes.len() {
         if bytes[i] == b'%'
             && i + 2 < bytes.len()
-            && let Some(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]).ok()
-            && let Ok(byte) = u8::from_str_radix(hex, 16)
+            && bytes[i + 1].is_ascii_hexdigit()
+            && bytes[i + 2].is_ascii_hexdigit()
         {
-            out.push(byte);
+            let hex = |b: u8| (b as char).to_digit(16).unwrap_or(0) as u8;
+            out.push(hex(bytes[i + 1]) << 4 | hex(bytes[i + 2]));
             i += 3;
         } else {
             out.push(bytes[i]);
@@ -78,5 +79,6 @@ mod tests {
         assert_eq!(path_of("file://localhost/tmp/a"), Some(PathBuf::from("/tmp/a")));
         assert_eq!(path_of("file:///tmp/100%"), Some(PathBuf::from("/tmp/100%")), "a lone % stays");
         assert_eq!(path_of("https://example.org/a"), None);
+        assert_eq!(path_of("file:///tmp/%+f"), Some(PathBuf::from("/tmp/%+f")), "a sign isn't hex");
     }
 }

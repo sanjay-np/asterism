@@ -893,7 +893,16 @@ impl App {
 
     fn reload(&mut self) {
         log::info!("config changed, reading it again");
-        self.config = Config::load(&self.config_path);
+        // A file with a mistake in it (often one being edited) keeps the settings as they were,
+        // rather than turning everything back to the defaults until it's fixed
+        self.config = match Config::try_load(&self.config_path) {
+            Ok(config) => config,
+            Err(error) => {
+                log::error!("{error}");
+                self.send(Command::Notify(crate::model::Note { summary: "The config has a mistake in it".into(), body: format!("Keeping the settings as they were. {error}"), icon: "dialog-warning".into(), tag: "config", ..Default::default() }));
+                return;
+            }
+        };
         self.send_settings();
         self.theme = Theme::new(&self.config);
         self.tools = tools_for(&self.config, self.idle_inhibit.is_some());

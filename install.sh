@@ -8,15 +8,7 @@
 # It takes the prebuilt program from the latest GitHub release, and builds from source when
 # there's no release for this machine or the prebuilt one can't run here.
 #
-# Options (after `sh -s --` when piped):
-#   --source        build from source even if a release exists
-#   --version TAG   install that release (e.g. v0.1.0) instead of the latest
-#   --prefix DIR    install under DIR instead of ~/.local
-#   --uninstall     remove what this script installed (your settings stay)
-#   --purge         with --uninstall, remove your settings, state and cache too
-#
-# The same can be set with ASTERISM_PREFIX, ASTERISM_VERSION and ASTERISM_REF (the branch or
-# tag a source build uses, main by default).
+# Options: see usage() below, or run it with --help (after `sh -s --` when piped).
 #
 # Everything is inside main(), called on the last line, so a download cut short runs nothing.
 
@@ -25,20 +17,39 @@ set -eu
 REPO="sanjay-np/asterism"
 MIN_RUST="1.88"
 
+# Kept here rather than read back from the script's own comments: piped into sh, $0 is "sh"
+usage() {
+    cat <<'END'
+Asterism installer
+
+  curl -fsSL https://raw.githubusercontent.com/sanjay-np/asterism/main/install.sh | sh -s -- [OPTIONS]
+
+Options:
+  --source        build from source even if a release exists
+  --version TAG   install that release (e.g. v0.1.0) instead of the latest
+  --prefix DIR    install under DIR instead of ~/.local
+  --uninstall     remove what this script installed (your settings stay)
+  --purge         with --uninstall, remove your settings, state and cache too
+  -h, --help      show this
+
+The same can be set with ASTERISM_PREFIX, ASTERISM_VERSION and ASTERISM_REF (the branch or
+tag a source build uses: the chosen version if there is one, else main).
+END
+}
+
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 note() { printf '    %s\n' "$*"; }
 warn() { printf '\033[33mwarning:\033[0m %s\n' "$*" >&2; }
 die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 has() { command -v "$1" >/dev/null 2>&1; }
 
-# A file from the web to a path, with whichever of curl or wget is here
+# A file from the web to a path, with whichever of curl or wget is here (main checks that one
+# is, so a missing tool isn't lost in a caller's silenced error output)
 fetch() {
     if has curl; then
         curl -fsSL --retry 2 -o "$2" "$1"
-    elif has wget; then
-        wget -q -O "$2" "$1"
     else
-        die "neither curl nor wget is installed"
+        wget -q -O "$2" "$1"
     fi
 }
 
@@ -55,6 +66,17 @@ xkb_package() {
     elif has zypper; then echo "zypper install libxkbcommon-devel pkg-config gcc"
     elif has xbps-install; then echo "xbps-install libxkbcommon-devel pkg-config gcc"
     else echo "your distribution's libxkbcommon development package"
+    fi
+}
+
+# The distribution's package for a C compiler, for the hint
+cc_package() {
+    if has pacman; then echo "pacman -S base-devel"
+    elif has apt-get; then echo "apt install build-essential"
+    elif has dnf; then echo "dnf install gcc"
+    elif has zypper; then echo "zypper install gcc"
+    elif has xbps-install; then echo "xbps-install base-devel"
+    else echo "your distribution's gcc or clang package"
     fi
 }
 
@@ -96,7 +118,7 @@ try_release() {
 build_from_source() {
     say "Building Asterism from source (a few minutes)"
     has git || die "git is needed to build from source"
-    has cc || die "a C compiler (cc) is needed to link the program: $(xkb_package)"
+    has cc || die "a C compiler (cc) is needed to link the program: $(cc_package)"
     if ! has cargo; then
         die "Rust is needed to build from source. Install it from https://rustup.rs, then run this again."
     fi
@@ -130,13 +152,15 @@ install_files() {
     # Settings in the app launcher, starting this copy whatever the launcher's PATH is
     desktop="$DATA/applications/asterism-settings.desktop"
     mkdir -p "$(dirname "$desktop")"
-    sed "s|^Exec=asterism |Exec=$BIN |" "$SOURCE_DIR/contrib/asterism-settings.desktop" > "$desktop"
+    # Quoted, so a prefix with spaces stays one path (main refuses characters these quotes
+    # would need escaped)
+    sed "s|^Exec=asterism |Exec=\"$BIN\" |" "$SOURCE_DIR/contrib/asterism-settings.desktop" > "$desktop"
     install -Dm644 "$SOURCE_DIR/assets/logo/asterism.svg" "$DATA/icons/hicolor/scalable/apps/asterism.svg"
 
     # A user unit for sessions started by systemd, left for you to enable
     unit="$CONFIG/systemd/user/asterism.service"
     mkdir -p "$(dirname "$unit")"
-    sed "s|^ExecStart=.*|ExecStart=$BIN|; /^# Installed by hand/d" "$SOURCE_DIR/contrib/asterism.service" > "$unit"
+    sed "s|^ExecStart=.*|ExecStart=\"$BIN\"|; /^# Installed by hand/d" "$SOURCE_DIR/contrib/asterism.service" > "$unit"
     has systemctl && systemctl --user daemon-reload 2>/dev/null || true
 
     # The documented example as a starting config, never over one you have
@@ -153,11 +177,13 @@ uninstall() {
     fi
     for f in "$BIN" "$DATA/applications/asterism-settings.desktop" \
         "$DATA/icons/hicolor/scalable/apps/asterism.svg" "$CONFIG/systemd/user/asterism.service"; do
-        [ -e "$f" ] && rm -f "$f" && note "removed $f"
+        # An if, not `[ … ] && …`: a missing last file would end the loop with status 1, and
+        # set -e would stop the script there
+        if [ -e "$f" ]; then rm -f "$f"; note "removed $f"; fi
     done
     if [ "$PURGE" = 1 ]; then
         for d in "$CONFIG/asterism" "${XDG_STATE_HOME:-$HOME/.local/state}/asterism" "$CACHE"; do
-            [ -e "$d" ] && rm -rf "$d" && note "removed $d"
+            if [ -e "$d" ]; then rm -rf "$d"; note "removed $d"; fi
         done
     else
         note "your settings stay in $CONFIG/asterism (--purge removes them)"
@@ -170,7 +196,7 @@ uninstall() {
 
 next_steps() {
     say "Asterism is installed: $BIN"
-    [ "${CONFIG_NEW:-0}" = 1 ] && note "a starting config is in $CONFIG/asterism/config.toml"
+    if [ "${CONFIG_NEW:-0}" = 1 ]; then note "a starting config is in $CONFIG/asterism/config.toml"; fi
     case ":$PATH:" in
         *":$PREFIX/bin:"*) ;;
         *) warn "$PREFIX/bin isn't on your PATH: add it, or use the full path below" ;;
@@ -205,26 +231,32 @@ next_steps() {
 main() {
     PREFIX="${ASTERISM_PREFIX:-$HOME/.local}"
     VERSION="${ASTERISM_VERSION:-}"
-    REF="${ASTERISM_REF:-main}"
     MODE=install
     FROM_SOURCE=0
     PURGE=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --source) FROM_SOURCE=1 ;;
-            --version) [ $# -ge 2 ] || die "--version needs a tag"; VERSION=$2; REF=$2; shift ;;
+            --version) [ $# -ge 2 ] || die "--version needs a tag"; VERSION=$2; shift ;;
             --prefix) [ $# -ge 2 ] || die "--prefix needs a directory"; PREFIX=$2; shift ;;
             --uninstall) MODE=uninstall ;;
             --purge) PURGE=1 ;;
-            -h|--help) sed -n '2,/^# Everything/p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+            -h|--help) usage; exit 0 ;;
             *) die "unknown option: $1 (try --help)" ;;
         esac
         shift
     done
+    # A source build takes the chosen version too, however it was chosen
+    REF="${ASTERISM_REF:-${VERSION:-main}}"
 
     [ "$(id -u)" != 0 ] || die "run this as yourself, not root: it installs for your user"
     [ "$(uname -s)" = Linux ] || die "Asterism runs on Linux only"
 
+    # The path goes quoted into a desktop file and a systemd unit, and through sed: refuse what
+    # those would need escaped (% is a specifier to both)
+    case "$PREFIX" in
+        *[\"\\\`\$%\|\&]*) die "the prefix can't contain any of: \" \\ \` \$ % | &" ;;
+    esac
     BIN="$PREFIX/bin/asterism"
     CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
     DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -234,6 +266,8 @@ main() {
         uninstall
         return
     fi
+
+    has curl || has wget || die "neither curl nor wget is installed"
 
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT INT TERM

@@ -145,7 +145,7 @@ pub fn save_places(places: &HashMap<String, Place>) {
         let _ = std::fs::create_dir_all(dir);
     }
     if let Some(text) = write_places(places) {
-        let _ = std::fs::write(path, text);
+        let _ = crate::config::write_whole(&path, text.as_bytes());
     }
 }
 

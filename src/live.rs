@@ -505,9 +505,46 @@ pub fn video_still(path: &Path, max: u32) -> Option<tiny_skia::Pixmap> {
     tiny_skia::Pixmap::decode_png(&output.stdout).ok()
 }
 
+/// How much of a screen (`screen`, logical w × h) the workspace shown on it hides under its
+/// front window: the focused one, or else the only one. With niri the focused column is always
+/// scrolled fully into view, so its tile's size is what it covers whatever the scrolling.
+pub fn covered(workspace: &crate::model::Workspace, screen: (f32, f32)) -> f32 {
+    let front = workspace.windows.iter().find(|w| w.focused).or(match workspace.windows.as_slice() {
+        [only] => Some(only),
+        _ => None,
+    });
+    let Some((_, _, w, h)) = front.and_then(|w| w.rect) else { return 0.0 };
+    let (sw, sh) = screen;
+    if sw <= 0.0 || sh <= 0.0 {
+        return 0.0;
+    }
+    (w.min(sw) * h.min(sh)) / (sw * sh)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_big_front_window_covers_the_screen() {
+        use crate::model::{Window, Workspace};
+        let window = |focused, w, h| Window { focused, rect: Some((0.0, 0.0, w, h)), ..Default::default() };
+        let screen = (1920.0, 1200.0);
+        let mut ws = Workspace { windows: vec![window(false, 1712.0, 1150.0), window(true, 960.0, 1150.0)], ..Default::default() };
+        assert!((covered(&ws, screen) - 0.479).abs() < 0.01, "the focused one counts, not the biggest");
+        ws.windows[0].focused = true;
+        ws.windows[1].focused = false;
+        assert!(covered(&ws, screen) > 0.8, "a 0.9-wide column");
+        ws.windows.iter_mut().for_each(|w| w.focused = false);
+        assert_eq!(covered(&ws, screen), 0.0, "focus elsewhere and two windows: no telling which shows");
+        ws.windows.truncate(1);
+        assert!(covered(&ws, screen) > 0.8, "the only window");
+        ws.windows[0].rect = Some((0.0, 0.0, 4000.0, 3000.0));
+        assert_eq!(covered(&ws, screen), 1.0, "never more than the screen");
+        ws.windows[0].rect = None;
+        assert_eq!(covered(&ws, screen), 0.0);
+        assert_eq!(covered(&Workspace::default(), screen), 0.0);
+    }
 
     fn spec(w: u32, h: u32, fit: Fit, scaled: bool) -> Spec {
         Spec { path: "/x/sea.gif".into(), w, h, fit, fps: 30, scale: 100, scaled, background: [1, 2, 3] }

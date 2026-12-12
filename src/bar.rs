@@ -2,6 +2,7 @@
 //! regions: the left end, the middle and the right end.
 
 use crate::config::{Config, MediaTitle, Tool};
+use crate::i18n::{tr, trf};
 use crate::model::{Command, CompositorKind, Model, Workspace, WorkspaceTarget};
 use crate::popups::Kind;
 use crate::render::text::{Font, Text};
@@ -134,7 +135,7 @@ impl Module {
 
 /// "225 kB/s", then "1.4 MB/s" once it gets big.
 pub fn rate(bytes: f64) -> String {
-    if bytes >= 1_048_576.0 { format!("{:.1} MB/s", bytes / 1_048_576.0) } else { format!("{} kB/s", (bytes / 1024.0).round()) }
+    if bytes >= 1_048_576.0 { trf("{} MB/s", &[&format!("{:.1}", bytes / 1_048_576.0)]) } else { trf("{} kB/s", &[&(bytes / 1024.0).round()]) }
 }
 
 pub fn send(command: Command) -> Option<Action> {
@@ -236,7 +237,7 @@ impl Ctx<'_> {
                 }
             }
             let names: Vec<String> = names.into_iter().map(|(n, times)| if times > 1 { format!("{n} ×{times}") } else { n }).collect();
-            piece.label = Some(if names.is_empty() { format!("Workspace {idx} · empty") } else { format!("{idx} · {}", names.join(", ")) });
+            piece.label = Some(if names.is_empty() { trf("Workspace {} · empty", &[&idx]) } else { format!("{idx} · {}", names.join(", ")) });
             piece.lift = true;
             if t.numbers {
                 let (tw, th) = self.text.measure(&figure, figure_font);
@@ -318,7 +319,7 @@ impl Ctx<'_> {
         let icon = crate::weather::icon(w.code, w.is_day);
         let mut piece = self.icon_text("weather", icon, &format!("{:.0}°", w.temperature), t.icon_tint(Icons::Machine), t.color_text);
         let place = if w.place.is_empty() { String::new() } else { format!(" · {}", w.place) };
-        piece.label = Some(format!("{}, feels like {:.0}°{place}", crate::weather::describe(w.code), w.feels_like));
+        piece.label = Some(trf("{}, feels like {}°{}", &[&crate::weather::describe(w.code), &format!("{:.0}", w.feels_like), &place]));
         piece.actions.left = menu(Kind::Weather);
         Module { pieces: vec![piece], spacing: 0.0 }
     }
@@ -333,7 +334,7 @@ impl Ctx<'_> {
             (false, true) => "%-I:%M:%S %p",
         };
         let time = self.now.format(format).to_string();
-        let date = if clock.date.is_empty() { String::new() } else { self.now.format(&clock.date).to_string() };
+        let date = if clock.date.is_empty() { String::new() } else { crate::i18n::date(&self.now, &clock.date) };
         let time_font = Font::new(t.text + 6.0).weight(500).tnum();
         let date_font = Font::new(t.text).spacing(0.3);
         let (tw, th) = self.text.measure(&time, time_font);
@@ -444,9 +445,9 @@ impl Ctx<'_> {
                         piece.prims.push(Prim::Text { x: ring + 6.0, y: (h - th) / 2.0, text: label, font, color: tint });
                     }
                     piece.label = Some(match name.as_str() {
-                        "cpu" => format!("Processor · {} cores", machine.cores.len().max(1)),
-                        "memory" => format!("Memory · {:.1} of {:.1} GB", machine.memory_used_kib as f64 / 1_048_576.0, machine.memory_total_kib as f64 / 1_048_576.0),
-                        _ => format!("Processor temperature · {:.0} °C", machine.temperature),
+                        "cpu" => trf("Processor · {} cores", &[&machine.cores.len().max(1)]),
+                        "memory" => trf("Memory · {} of {} GB", &[&format!("{:.1}", machine.memory_used_kib as f64 / 1_048_576.0), &format!("{:.1}", machine.memory_total_kib as f64 / 1_048_576.0)]),
+                        _ => trf("Processor temperature · {} °C", &[&format!("{:.0}", machine.temperature)]),
                     });
                     piece.glow = true;
                     piece.lift = true;
@@ -593,7 +594,7 @@ impl Ctx<'_> {
             piece.prims.push(Prim::Rect { x: 0.0, y: (h - 9.0) / 2.0, w: 9.0, h: 9.0, radius: 4.5, color: t.warn });
             piece.prims.push(Prim::Text { x: 14.0, y: (h - th) / 2.0, text, font, color: t.color_text });
             piece.lift = true;
-            piece.label = Some(format!("Recording{} · click to stop", if recording.audio { " with sound" } else { "" }));
+            piece.label = Some(tr(if recording.audio { "Recording with sound · click to stop" } else { "Recording · click to stop" }).into());
             piece.actions.left = send(Command::RecordStop);
             pieces.push(piece);
         }
@@ -602,6 +603,20 @@ impl Ctx<'_> {
             pieces.push(piece);
         }
         let percent = self.config.percent;
+        // A phone in reach through KDE Connect, with its charge
+        if self.config.phone.enabled
+            && let Some(phone) = model.phones.iter().find(|p| p.reachable)
+        {
+            let value = if percent && phone.charge >= 0 { format!("{}%", phone.charge) } else { String::new() };
+            let mut piece = self.icon_text("status.phone", "phone", &value, t.icon_tint(Icons::Status), t.color_soft);
+            piece.label = Some(match (phone.charge, phone.charging) {
+                (c, true) if c >= 0 => trf("{} · {}% · charging", &[&phone.name, &c]),
+                (c, false) if c >= 0 => format!("{} · {c}%", phone.name),
+                _ => phone.name.clone(),
+            });
+            piece.actions.left = menu(Kind::Phone);
+            pieces.push(piece);
+        }
         for name in self.config.status.clone() {
             let key = format!("status.{name}");
             let piece = match name.as_str() {
@@ -617,7 +632,7 @@ impl Ctx<'_> {
                         send(Command::NotificationsToggle)
                     };
                     piece.actions.right = send(Command::NotificationsQuiet);
-                    piece.label = Some(if n.quiet { "Do not disturb".into() } else { "Notifications".into() });
+                    piece.label = Some(tr(if n.quiet { "Do not disturb" } else { "Notifications" }).into());
                     Some(piece)
                 }
                 "keyboard" if model.compositor.layouts.len() > 1 => {
@@ -639,7 +654,7 @@ impl Ctx<'_> {
                         _ => "plugs-connected",
                     };
                     let mut piece = self.icon_text(&key, icon, "", t.icon_tint(Icons::Status), t.color_soft);
-                    piece.label = Some(if n.kind.is_empty() { "Offline".into() } else { n.name.clone() });
+                    piece.label = Some(if n.kind.is_empty() { tr("Offline").into() } else { n.name.clone() });
                     piece.actions.left = menu(Kind::Network);
                     Some(piece)
                 }
@@ -659,7 +674,7 @@ impl Ctx<'_> {
                     let mut piece = self.icon_text(&key, icon, &value, t.icon_tint(Icons::Status), t.color_soft);
                     // Each device with its charge, when it says
                     piece.label = Some(if connected.is_empty() {
-                        "Bluetooth".into()
+                        tr("Bluetooth").into()
                     } else {
                         connected.iter().map(|d| if d.battery >= 0 { format!("{} {}%", d.name, d.battery) } else { d.name.clone() }).collect::<Vec<_>>().join(" · ")
                     });
@@ -706,7 +721,7 @@ impl Ctx<'_> {
                     // Its own command when there's one, else Asterism's settings
                     let mut piece = self.icon_text(&key, "gear-six", "", t.icon_tint(Icons::Status), t.color_soft);
                     piece.actions.left = if self.config.commands.settings.is_empty() { Some(Action::ToggleSettings) } else { send(Command::Run(self.config.commands.settings.clone())) };
-                    piece.label = Some("Settings".into());
+                    piece.label = Some(tr("Settings").into());
                     Some(piece)
                 }
                 "timer" => {
@@ -715,8 +730,8 @@ impl Ctx<'_> {
                     let now = std::time::Instant::now();
                     let running = timers
                         .countdown
-                        .map(|c| (c.clock.left(now), c.total, t.primary, "Countdown"))
-                        .or(timers.focus.map(|f| (f.clock.left(now), f.total, if f.phase == crate::timers::Phase::Work { t.primary } else { t.palette.tertiary }, "Focus")));
+                        .map(|c| (c.clock.left(now), c.total, t.primary, tr("Countdown")))
+                        .or(timers.focus.map(|f| (f.clock.left(now), f.total, if f.phase == crate::timers::Phase::Work { t.primary } else { t.palette.tertiary }, tr("Focus"))));
                     let mut piece = match running {
                         Some((left, total, color, what)) => {
                             let text = crate::timers::clock_text(left);
@@ -732,18 +747,18 @@ impl Ctx<'_> {
                             piece.prims.push(Prim::Icon { x: c - inner / 2.0, y: (h - inner) / 2.0, size: inner, name: "timer".into(), color: t.icon_tint(Icons::Status) });
                             piece.prims.push(Prim::Text { x: ring + 5.0, y: (h - th) / 2.0, text, font, color: t.color_text });
                             piece.lift = true;
-                            piece.label = Some(format!("{what}: {} left", crate::timers::length_text(left + std::time::Duration::from_secs(59))));
+                            piece.label = Some(trf("{}: {} left", &[&what, &crate::timers::length_text(left + std::time::Duration::from_secs(59))]));
                             piece
                         }
                         None if timers.stopwatch.since.is_some() => {
                             let text = crate::timers::clock_text(timers.stopwatch.elapsed(now));
                             let mut piece = self.icon_text(&key, "timer", &text, t.primary, t.color_text);
-                            piece.label = Some("Stopwatch".into());
+                            piece.label = Some(tr("Stopwatch").into());
                             piece
                         }
                         None => {
                             let mut piece = self.icon_text(&key, "timer", "", t.icon_tint(Icons::Status), t.color_soft);
-                            piece.label = Some("Timers".into());
+                            piece.label = Some(tr("Timers").into());
                             piece
                         }
                     };
@@ -753,13 +768,13 @@ impl Ctx<'_> {
                 "control" => {
                     let mut piece = self.icon_text(&key, "sliders", "", t.icon_tint(Icons::Status), t.color_soft);
                     piece.actions.left = Some(Action::ToggleControl);
-                    piece.label = Some("Control centre".into());
+                    piece.label = Some(tr("Control centre").into());
                     Some(piece)
                 }
                 "session" => {
                     let mut piece = self.icon_text(&key, "power", "", t.icon_tint(Icons::Status), t.color_soft);
                     piece.actions.left = menu(Kind::Session);
-                    piece.label = Some("Session".into());
+                    piece.label = Some(tr("Session").into());
                     Some(piece)
                 }
                 _ => None,
@@ -786,16 +801,16 @@ impl Ctx<'_> {
                 let mut piece = self.icon_text("day", "checklist", &value, self.theme.icon_tint(Icons::Tools), self.theme.color_soft);
                 piece.actions.left = Some(Action::ToggleDay);
                 piece.label = Some(match open {
-                    0 => "Your day: timers, to-do, notes".into(),
-                    1 => "Your day · 1 thing to do".into(),
-                    n => format!("Your day · {n} things to do"),
+                    0 => tr("Your day: timers, to-do, notes").into(),
+                    1 => tr("Your day · 1 thing to do").into(),
+                    n => trf("Your day · {} things to do", &[&n]),
                 });
                 Module { pieces: vec![piece], spacing: 0.0 }
             }
             "launcher" => {
                 let mut piece = self.icon_text("launcher", "apps", "", self.theme.icon_tint(Icons::Status), self.theme.color_soft);
                 piece.actions.left = Some(Action::ToggleLauncher);
-                piece.label = Some("Apps".into());
+                piece.label = Some(tr("Apps").into());
                 Module { pieces: vec![piece], spacing: 0.0 }
             }
             other => {
@@ -827,13 +842,13 @@ fn region(&mut self, names: &[String]) -> (Vec<(String, Module)>, f32) {
     fn done(&mut self) -> (String, Module) {
         let t = self.theme;
         let font = Font::new(t.text - 1.0).weight(500);
-        let (tw, th) = self.text.measure("Done", font);
+        let (tw, th) = self.text.measure(tr("Done"), font);
         let (w, h) = (tw + 24.0, (t.bar_height * 0.66).round());
         let mut piece = Piece::new("arrange.done", w, h);
         piece.prims.push(Prim::Rect { x: 0.0, y: 0.0, w, h, radius: h / 2.0, color: t.primary });
-        piece.prims.push(Prim::Text { x: 12.0, y: ((h - th) / 2.0).round(), text: "Done".into(), font, color: t.on_primary });
+        piece.prims.push(Prim::Text { x: 12.0, y: ((h - th) / 2.0).round(), text: tr("Done").into(), font, color: t.on_primary });
         piece.actions.left = Some(Action::ArrangeBar(Some(false)));
-        piece.label = Some("Finish arranging the bar".into());
+        piece.label = Some(tr("Finish arranging the bar").into());
         ("@done".into(), Module { pieces: vec![piece], spacing: 0.0 })
     }
 
@@ -943,7 +958,7 @@ fn region(&mut self, names: &[String]) -> (Vec<(String, Module)>, f32) {
                     grab.x = x0 - 5.0;
                     grab.y = t.line();
                     grab.blocks = true;
-                    grab.label = Some(format!("{} · drag to move", crate::settings::bar_item(&name).0));
+                    grab.label = Some(trf("{} · drag to move", &[&crate::settings::bar_item(&name).0]));
                     layout.pieces.push(grab);
                 }
             }
@@ -978,7 +993,7 @@ fn region(&mut self, names: &[String]) -> (Vec<(String, Module)>, f32) {
             corner.x = self.width - t.bar_side;
             corner.y = t.line();
             corner.lift = true;
-            corner.label = Some("Control centre".into());
+            corner.label = Some(tr("Control centre").into());
             corner.actions.left = Some(Action::ToggleControl);
             layout.pieces.push(corner);
         }
@@ -988,7 +1003,7 @@ fn region(&mut self, names: &[String]) -> (Vec<(String, Module)>, f32) {
             corner.x = 0.0;
             corner.y = t.line();
             corner.lift = true;
-            corner.label = Some("Your day".into());
+            corner.label = Some(tr("Your day").into());
             corner.actions.left = Some(Action::ToggleDay);
             layout.pieces.push(corner);
         }

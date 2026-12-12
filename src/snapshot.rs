@@ -56,6 +56,7 @@ fn kind(name: &str) -> Option<Kind> {
         "weather" => Kind::Weather,
         "capture" => Kind::Capture,
         "privacy" => Kind::Privacy,
+        "phone" => Kind::Phone,
         _ => return None,
     })
 }
@@ -77,6 +78,7 @@ fn sky(width: u32, height: u32, config: &Config) -> tiny_skia::Pixmap {
 
 pub fn run(config_path: &Path, options: Options) -> anyhow::Result<()> {
     let config = Config::load(config_path);
+    crate::i18n::set(crate::i18n::choose(&config.language));
     let theme = Theme::new(&config);
     let tools = crate::app::tools_for(&config, true);
 
@@ -158,6 +160,13 @@ pub fn run(config_path: &Path, options: Options) -> anyhow::Result<()> {
     // The privacy pill and its menu with something in use, unless something really is
     if options.menu.as_deref() == Some("privacy") || options.hover.as_deref() == Some("status.privacy") {
         crate::privacy::sample(&mut model);
+    }
+    // A phone in reach, made up, when the shot is of it and none is paired
+    if (options.menu.as_deref() == Some("phone") || options.hover.as_deref() == Some("status.phone") || options.demo) && model.phones.is_empty() {
+        model.phones = vec![
+            crate::model::Phone { id: "a1".into(), name: "Pixel 8".into(), kind: "phone".into(), reachable: true, charge: 64, charging: false },
+            crate::model::Phone { id: "b2".into(), name: "Tablet".into(), kind: "tablet".into(), reachable: false, charge: -1, charging: false },
+        ];
     }
     if options.demo {
         let output = model.compositor.focused_output.clone();
@@ -505,4 +514,153 @@ fn arranging(query: &str) -> crate::bar::Arranging {
         crate::bar::Carry { item: item.to_string(), x: x.trim_end_matches('!').parse().unwrap_or(0.0), grab: 12.0, off, moved: true }
     });
     crate::bar::Arranging { mode, carry }
+}
+
+/// Pictures of a few fixed scenes (a made-up model, the default scheme, a fixed day) compared
+/// with the ones kept in `tests/golden`, so a change that alters what's drawn by mistake fails
+/// a test instead of waiting for someone to notice. After a change that means to alter them:
+/// `ASTERISM_WRITE_GOLDEN=1 cargo test --release golden`, then look at the new pictures before
+/// committing them. A failed comparison leaves what was drawn in `target/golden-failed`.
+#[cfg(test)]
+mod golden {
+    use super::*;
+    use crate::model::{AudioDevice, AudioStream, Workspace};
+    use tiny_skia::Pixmap;
+
+    fn config() -> Config {
+        let mut config = Config::default();
+        config.wallpaper.image = String::new();
+        config.colors.accent = None;
+        // Nothing that reads the clock: render_bar asks it for the time itself
+        config.layout.left = vec!["pages".into()];
+        config.layout.center = vec![];
+        config.layout.right = vec!["status".into()];
+        config
+    }
+
+    fn model() -> Model {
+        let mut model = Model::default();
+        model.compositor.focused_output = "eDP-1".into();
+        model.compositor.workspaces = (1..=4)
+            .map(|i| Workspace { id: i, idx: i, name: String::new(), output: "eDP-1".into(), active: i == 2, focused: i == 2, windows: if i <= 2 { vec![Default::default()] } else { vec![] } })
+            .collect();
+        model.compositor.active_on.insert("eDP-1".into(), 2);
+        let audio = &mut model.audio;
+        audio.available = true;
+        audio.volume = 0.6;
+        audio.sink = "speakers".into();
+        audio.sinks = vec![AudioDevice { name: "speakers".into(), description: "Speakers".into() }, AudioDevice { name: "hdmi".into(), description: "HDMI".into() }];
+        audio.has_mic = true;
+        audio.mic_volume = 0.8;
+        audio.streams = vec![AudioStream { index: 1, app: "Music".into(), volume: 0.7, muted: false }];
+        let battery = &mut model.battery;
+        battery.present = true;
+        battery.level = 0.72;
+        battery.on_battery = true;
+        battery.time_to_empty = 3 * 3600 + 20 * 60;
+        battery.profiles = vec!["power-saver".into(), "balanced".into(), "performance".into()];
+        battery.profile = "balanced".into();
+        model
+    }
+
+    /// 2026-03-14 10:30: a fixed day for the calendar and its moon.
+    fn day() -> chrono::DateTime<chrono::Local> {
+        use chrono::TimeZone;
+        chrono::Local.with_ymd_and_hms(2026, 3, 14, 10, 30, 0).unwrap()
+    }
+
+    fn menu(kind: Kind) -> Pixmap {
+        let _english = crate::i18n::speaking(crate::i18n::Lang::English);
+        let (config, model) = (config(), model());
+        let theme = Theme::new(&config);
+        let mut painter = Painter::new(&config.font, &config.icons);
+        let (state, requested) = (popups::State::default(), HashSet::new());
+        let mut anim = crate::ui::Animator::new();
+        anim.begin();
+        let mut ctx = popups::Ctx { model: &model, config: &config, theme: &theme, text: &mut painter.text, anim: &mut anim, state: &state, now: day(), requests: Vec::new(), requested: &requested };
+        let mut built = popups::build(&kind, &mut ctx);
+        built.fit(f32::MAX);
+        let margin = crate::app::POPUP_MARGIN;
+        let mut surf = Surf::offscreen(built.w + margin * 2.0, built.h + margin * 2.0, 1.0);
+        // Twice, as the snapshots do, so whatever fades in has arrived
+        surf.begin_frame();
+        render_popup(&mut surf, built.pieces.clone(), &mut painter, &theme, None);
+        std::thread::sleep(Duration::from_millis(400));
+        surf.begin_frame();
+        render_popup(&mut surf, built.pieces, &mut painter, &theme, None);
+        surf.canvas().expect("drawn")
+    }
+
+    fn bar(hover: Option<&str>) -> Pixmap {
+        let _english = crate::i18n::speaking(crate::i18n::Lang::English);
+        let (config, model) = (config(), model());
+        let theme = Theme::new(&config);
+        let mut painter = Painter::new(&config.font, &config.icons);
+        let tools = crate::app::tools_for(&config, true);
+        let mut surf = Surf::offscreen(1280.0, theme.surface_height(), 1.0);
+        surf.hover_for_snapshot(hover.map(String::from));
+        let mut placed = Default::default();
+        for pause in [400, 0] {
+            render_bar(&mut surf, &mut painter, &theme, &model, &config, &tools, &HashMap::new(), "eDP-1", 1280.0, None, &mut placed, None, true);
+            std::thread::sleep(Duration::from_millis(pause));
+        }
+        surf.canvas().expect("drawn")
+    }
+
+    /// Fails when more than a few pixels differ by more than a little: tiny-skia's pipelines
+    /// and the text's antialiasing may round apart by a step or two on another processor.
+    fn check(name: &str, drawn: Pixmap) {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let path = root.join("tests/golden").join(format!("{name}.png"));
+        if std::env::var_os("ASTERISM_WRITE_GOLDEN").is_some() {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            drawn.save_png(&path).unwrap();
+            return;
+        }
+        let kept = Pixmap::load_png(&path).unwrap_or_else(|e| panic!("{}: {e} (ASTERISM_WRITE_GOLDEN=1 makes it)", path.display()));
+        let same_size = (kept.width(), kept.height()) == (drawn.width(), drawn.height());
+        let differ = if same_size { kept.data().chunks(4).zip(drawn.data().chunks(4)).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 24)).count() } else { usize::MAX };
+        let allowed = (kept.width() * kept.height()) as usize / 4000;
+        if differ > allowed {
+            let failed = root.join("target/golden-failed").join(format!("{name}.png"));
+            std::fs::create_dir_all(failed.parent().unwrap()).unwrap();
+            drawn.save_png(&failed).unwrap();
+            panic!(
+                "{name} is drawn differently from {}: {} (drawn {}×{}, kept {}×{}); what was drawn is in {}",
+                path.display(),
+                if same_size { format!("{differ} pixels differ, {allowed} allowed") } else { "another size".into() },
+                drawn.width(),
+                drawn.height(),
+                kept.width(),
+                kept.height(),
+                failed.display()
+            );
+        }
+    }
+
+    #[test]
+    fn golden_bar() {
+        check("bar", bar(None));
+        check("bar-hover", bar(Some("page.1")));
+    }
+
+    #[test]
+    fn golden_calendar() {
+        check("calendar", menu(Kind::Calendar));
+    }
+
+    #[test]
+    fn golden_sound() {
+        check("sound", menu(Kind::Sound));
+    }
+
+    #[test]
+    fn golden_power() {
+        check("power", menu(Kind::Power));
+    }
+
+    #[test]
+    fn golden_session() {
+        check("session", menu(Kind::Session));
+    }
 }

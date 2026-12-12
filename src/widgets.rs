@@ -612,7 +612,7 @@ fn build_widget(kind: &str, v: &mut View<'_>, room: Option<(f32, f32)>) -> Optio
             let big = Font::new(104.0).weight(300).tnum();
             let small = Font::new(22.0).weight(400);
             let time = v.now.format("%H:%M").to_string();
-            let date = v.now.format("%A, %B %-d").to_string();
+            let date = crate::i18n::date(&v.now, "%A, %B %-d");
             let (tw, th) = v.text.measure(&time, big);
             let (dw, dh) = v.text.measure(&date, small);
             let mut piece = Piece::new(key, tw.max(dw) + 8.0, th + dh - 10.0);
@@ -643,7 +643,7 @@ fn build_widget(kind: &str, v: &mut View<'_>, room: Option<(f32, f32)>) -> Optio
             let describe = crate::bar::Ctx::ellipsize_with(v.text, crate::weather::describe(w.code), what, cw - 108.0 - tw);
             piece.prims.push(Prim::Text { x: 88.0 + tw, y: oy + 22.0, text: describe, font: what, color: t.color_text });
             let small = Font::new(t.text - 1.0);
-            piece.prims.push(Prim::Text { x: 88.0 + tw, y: oy + 42.0, text: format!("feels like {:.0}°", w.feels_like), font: small, color: t.color_soft });
+            piece.prims.push(Prim::Text { x: 88.0 + tw, y: oy + 42.0, text: crate::i18n::trf("feels like {}°", &[&format!("{:.0}", w.feels_like)]), font: small, color: t.color_soft });
             let mut line = w.place.clone();
             if let Some(today) = w.days.first() {
                 line = format!("{}{}H {:.0}°  L {:.0}°", line, if line.is_empty() { "" } else { " · " }, today.max, today.min);
@@ -657,7 +657,7 @@ fn build_widget(kind: &str, v: &mut View<'_>, room: Option<(f32, f32)>) -> Optio
                 let figures = Font::new(t.text - 2.0).tnum();
                 for (i, day) in ahead.iter().take(columns).enumerate() {
                     let mid = 12.0 + col * (i as f32 + 0.5);
-                    let name = day.date.format("%a").to_string();
+                    let name = crate::i18n::day(day.date, "%a");
                     let (nw, _) = v.text.measure(&name, day_font);
                     piece.prims.push(Prim::Text { x: (mid - nw / 2.0).round(), y: top, text: name, font: day_font, color: t.widget_soft });
                     piece.prims.push(Prim::Icon { x: (mid - 12.0).round(), y: top + 22.0, size: 24.0, name: crate::weather::icon(day.code, true).into(), color: t.primary });
@@ -764,7 +764,7 @@ fn build_widget(kind: &str, v: &mut View<'_>, room: Option<(f32, f32)>) -> Optio
                 None => {
                     piece.prims.push(Prim::Icon { x: (cw - 32.0) / 2.0, y: ch / 2.0 - 40.0, size: 32.0, name: "image".into(), color: t.widget_strong });
                     let small = Font::new(t.text - 1.0);
-                    let words = if list.is_some() { format!("No pictures in {}", dir.display()) } else { "Looking for pictures…".into() };
+                    let words = if list.is_some() { crate::i18n::trf("No pictures in {}", &[&dir.display()]) } else { crate::i18n::tr("Looking for pictures…").into() };
                     let words = crate::bar::Ctx::ellipsize_with(v.text, &words, small, cw - 40.0);
                     let (ww, _) = v.text.measure(&words, small);
                     piece.prims.push(Prim::Text { x: ((cw - ww) / 2.0).round(), y: ch / 2.0 + 4.0, text: words, font: small, color: t.color_soft });
@@ -791,7 +791,7 @@ fn build_widget(kind: &str, v: &mut View<'_>, room: Option<(f32, f32)>) -> Optio
             lines.truncate(most);
             let empty = lines.is_empty();
             if empty {
-                lines = v.text.wrap("Right-click to write a note", font, cw - 40.0, 2);
+                lines = v.text.wrap(crate::i18n::tr("Right-click to write a note"), font, cw - 40.0, 2);
             }
             let ch = (40.0 + lines.len() as f32 * lh).max(room_h);
             let mut piece = Piece::new(key, cw, ch);
@@ -816,11 +816,11 @@ fn build_widget(kind: &str, v: &mut View<'_>, room: Option<(f32, f32)>) -> Optio
             let row_h = ((ch - 88.0) / 6.0).max(30.0);
             let today = v.now.date_naive();
             let head = Font::new(t.text + 2.0).weight(500);
-            piece.prims.push(Prim::Text { x: 20.0, y: 16.0, text: v.now.format("%B %Y").to_string(), font: head, color: t.widget_strong });
+            piece.prims.push(Prim::Text { x: 20.0, y: 16.0, text: crate::i18n::date(&v.now, "%B %Y"), font: head, color: t.widget_strong });
             let small = Font::new(t.text - 2.0).weight(500);
             let day_font = Font::new(t.text - 1.0).tnum();
             let cell = (cw - 40.0) / 7.0;
-            for (i, name) in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].iter().enumerate() {
+            for (i, name) in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].iter().map(|d| crate::i18n::tr(d)).enumerate() {
                 let (nw, _) = v.text.measure(name, small);
                 piece.prims.push(Prim::Text { x: 20.0 + i as f32 * cell + (cell - nw) / 2.0, y: 50.0, text: name.to_string(), font: small, color: t.widget_soft });
             }
@@ -845,13 +845,13 @@ fn build_widget(kind: &str, v: &mut View<'_>, room: Option<(f32, f32)>) -> Optio
         }
         "system" => {
             let machine = &m.machine;
-            let mut rows: Vec<(&str, f32, String)> = vec![("CPU", machine.cpu, format!("{:.0}%", machine.cpu * 100.0)), ("Memory", machine.memory, format!("{:.0}%", machine.memory * 100.0))];
+            let mut rows: Vec<(&str, f32, String)> = vec![("CPU", machine.cpu, format!("{:.0}%", machine.cpu * 100.0)), (crate::i18n::tr("Memory"), machine.memory, format!("{:.0}%", machine.memory * 100.0))];
             if let Some(gpu) = machine.gpu {
-                rows.push(("Graphics", gpu, format!("{:.0}%", gpu * 100.0)));
+                rows.push((crate::i18n::tr("Graphics"), gpu, format!("{:.0}%", gpu * 100.0)));
             }
             if let Some((point, used, total)) = machine.disks.first() {
                 let share = *used as f32 / (*total).max(1) as f32;
-                rows.push((if point == "/" { "Disk" } else { point.as_str() }, share, format!("{:.0}%", share * 100.0)));
+                rows.push((if point == "/" { crate::i18n::tr("Disk") } else { point.as_str() }, share, format!("{:.0}%", share * 100.0)));
             }
             let (cw, ch) = grow((292.0, 32.0 + rows.len() as f32 * 40.0), room);
             // The rows share the height, each in the middle of its share

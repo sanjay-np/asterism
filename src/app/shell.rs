@@ -1,6 +1,7 @@
 //! The shell around the bar: the launcher, notification pop-ups and the volume/brightness level,
 //! each a layer-shell panel of its own, and the requests keybinds send through `asterism msg`.
 
+use crate::i18n::{tr, trf};
 use super::*;
 use crate::cards::{self, Level};
 use crate::model::Request;
@@ -188,7 +189,7 @@ impl App {
         self.panels.retain(|p| p.kind != kind);
         if kind == PanelKind::Dock {
             self.dock.sensor = None;
-            self.dock.on_sensor = false;
+            self.dock.reveal.on_sensor = false;
         }
         if kind == PanelKind::Control {
             self.control_state = popups::State::default();
@@ -330,7 +331,9 @@ impl App {
             }
             PanelKind::Wallpapers => {
                 let Some(picker) = self.picker.as_mut() else { return };
-                let current = crate::config::expand_home(self.config.wallpaper.image.trim());
+                // What's on the screen the choice goes to
+                let shown = picker.screen.as_deref().map_or_else(|| self.config.wallpaper.image.clone(), |name| self.config.wallpaper.for_screen(name).image);
+                let current = crate::config::expand_home(shown.trim());
                 let mut view = crate::wallpapers::View {
                     theme: &self.theme,
                     text: &mut self.painter.text,
@@ -667,7 +670,7 @@ impl App {
             Err(error) => {
                 let keys: Vec<String> = writes.iter().map(|(keys, _)| keys.join(".")).collect();
                 log::warn!("couldn't save {}: {error}", keys.join(", "));
-                self.send(Command::Notify(crate::model::Note { summary: "Couldn't save that setting".into(), body: format!("{error}"), ..Default::default() }));
+                self.send(Command::Notify(crate::model::Note { summary: tr("Couldn't save that setting").into(), body: format!("{error}"), ..Default::default() }));
             }
         }
         if let Some(index) = self.panel_index(PanelKind::Settings) {
@@ -1098,7 +1101,7 @@ impl App {
             for device in bluetooth.devices.iter().filter(|d| d.connected && d.battery >= 0) {
                 // 0 turns the warnings off, as it does the laptop's
                 if low > 0 && device.battery <= low && self.bt_warned.insert(device.path.clone()) {
-                    self.send(Command::Notify(crate::model::Note { summary: format!("{} is running low", device.name), body: format!("{}% left", device.battery), icon: "bluetooth".into(), ..Default::default() }));
+                    self.send(Command::Notify(crate::model::Note { summary: trf("{} is running low", &[&device.name]), body: trf("{}% left", &[&device.battery]), icon: "bluetooth".into(), ..Default::default() }));
                 } else if device.battery > low + 10 {
                     self.bt_warned.remove(&device.path);
                 }
@@ -1121,9 +1124,9 @@ impl App {
                     use crate::power::BatteryNews;
                     let note = |summary: &str, body: String, icon: &str, urgency: u8| crate::model::Note { summary: summary.into(), body, icon: icon.into(), urgency, tag: "battery" };
                     self.send(match news {
-                        BatteryNews::Critical => Command::Notify(note("Battery critically low", format!("{left}. Plug in now, or save your work."), "battery-caution", 2)),
-                        BatteryNews::Low => Command::Notify(note("Battery low", format!("{left}. Plug in soon."), "battery-low", 1)),
-                        BatteryNews::Full => Command::Notify(note("Battery full", "Charged. You can unplug it.".into(), "battery-full-charged", 1)),
+                        BatteryNews::Critical => Command::Notify(note(tr("Battery critically low"), trf("{}. Plug in now, or save your work.", &[&left]), "battery-caution", 2)),
+                        BatteryNews::Low => Command::Notify(note(tr("Battery low"), trf("{}. Plug in soon.", &[&left]), "battery-low", 1)),
+                        BatteryNews::Full => Command::Notify(note(tr("Battery full"), tr("Charged. You can unplug it.").into(), "battery-full-charged", 1)),
                         BatteryNews::Withdraw => Command::Withdraw("battery"),
                     });
                 }
@@ -1249,6 +1252,7 @@ impl App {
             "traffic" => (Kind::Traffic, "res.network"),
             "keyboard" => (Kind::Keyboard, "status.keyboard"),
             "privacy" => (Kind::Privacy, "status.privacy"),
+            "phone" => (Kind::Phone, "status.phone"),
             "notifications" => {
                 if !self.model.notifications.own {
                     self.send(Command::NotificationsToggle);
@@ -1507,11 +1511,12 @@ pub fn preview(what: &str, query: &str, theme: &Theme, painter: &mut Painter, mo
         "wallpapers" => {
             let mut picker = crate::wallpapers::Picker::new(&config.wallpaper);
             // `--query moving` or `pictures` shows that kind; `folders` opens the folder list;
-            // `find:WORDS` as if typed
+            // `find:WORDS` as if typed; `screens` with two screens, the second chosen
             match query {
                 "moving" => picker.set_show(crate::wallpapers::Show::Moving),
                 "pictures" => picker.set_show(crate::wallpapers::Show::Pictures),
                 "folders" => picker.folders = true,
+                "screens" => (picker.screens, picker.screen) = (vec!["eDP-1".into(), "HDMI-A-1".into()], Some("HDMI-A-1".into())),
                 _ => {
                     if let Some(words) = query.strip_prefix("find:") {
                         picker.type_text(words);
@@ -1562,11 +1567,11 @@ pub fn preview(what: &str, query: &str, theme: &Theme, painter: &mut Painter, mo
         }
         "day" => {
             // What the snapshot read (made up with --demo); `typing` shows the task field with
-            // the keyboard, `notes` the notes
+            // the keyboard, `notes` the notes (`notes@N`: the cursor N bytes in, else at the end)
             let mut state = popups::State::default();
-            match query {
-                "typing" => (state.day_field, state.day_typed) = (1, "Book the".into()),
-                "notes" => state.day_field = 2,
+            match query.split_once('@').unwrap_or((query, "")) {
+                ("typing", _) => (state.day_field, state.day_typed) = (1, "Book the".into()),
+                ("notes", at) => (state.day_field, state.day_cursor) = (2, at.parse().unwrap_or(usize::MAX)),
                 _ => {}
             }
             let requested = HashSet::new();

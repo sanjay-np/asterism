@@ -24,7 +24,7 @@ impl App {
 
     pub(super) fn wifi_pieces(&mut self, w: f32, h: f32) -> Option<Vec<Piece>> {
         let ask = self.wifi.as_ref()?;
-        let title = format!("Connect to “{}”", ask.ssid);
+        let title = crate::i18n::trf("Connect to “{}”", &[&ask.ssid]);
         let card = crate::cards::Ask {
             key: "wifi",
             icon: "wifi-high",
@@ -63,7 +63,7 @@ impl App {
             if self.wifi.as_ref().is_some_and(|a| a.ssid == ssid) {
                 self.wifi_cancel();
             }
-            self.send(Command::Notify(crate::model::Note { summary: format!("Connected to {ssid}"), icon: "network-wireless".into(), ..Default::default() }));
+            self.send(Command::Notify(crate::model::Note { summary: crate::i18n::trf("Connected to {}", &[&ssid]), icon: "network-wireless".into(), ..Default::default() }));
             return;
         }
         if let Some(ask) = self.wifi.as_mut().filter(|a| a.ssid == ssid) {

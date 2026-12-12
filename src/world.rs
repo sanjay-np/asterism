@@ -276,6 +276,7 @@ pub fn key(w: u32, h: u32, scale: f32, planet: &Planet, settings: &WallpaperSett
         live_scale: still.live_scale,
         live_battery: still.live_battery,
         live_idle: still.live_idle,
+        live_covered: still.live_covered,
         ..settings.clone()
     };
     (w, h, (scale * 120.0) as u32, planet.id, format!("{drawn:?}"), palette.source.key()).hash(&mut hasher);
@@ -297,7 +298,7 @@ mod tests {
         let palette = crate::palette::from_source(crate::palette::DEFAULT_SOURCE);
         let picture = render(320, 200, 1.0, planet, &settings, &palette).unwrap();
         assert_eq!((picture.width(), picture.height()), (320, 200));
-        assert!(picture.data().chunks_exact(4).all(|p| p[3] == 255), "no hole in the sky");
+        assert!(picture.data().as_chunks::<4>().0.iter().all(|p| p[3] == 255), "no hole in the sky");
         // Hills at the bottom are darker than the sky at the horizon
         let at = |x: u32, y: u32| {
             let p = &picture.data()[((y * 320 + x) * 4) as usize..][..3];

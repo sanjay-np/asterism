@@ -1,6 +1,7 @@
 //! The timers as the app runs them: what their buttons and `msg timer …` do, and the
 //! once-a-second tick that rings when time's up.
 
+use crate::i18n::{tr, trf};
 use super::*;
 use crate::model::{Note, TimerAction};
 use crate::timers::{Event, Phase, length_text};
@@ -66,11 +67,11 @@ impl App {
         }
         for event in self.model.timers.tick(Instant::now()) {
             let note = match event {
-                Event::CountdownDone(total) => Note { summary: "Time's up".into(), body: format!("Your {} countdown is done.", length_text(total)), icon: "alarm-symbolic".into(), urgency: 2, tag: "timer" },
-                Event::FocusNext(Phase::Work, round) => Note { summary: "Back to it".into(), body: format!("Round {round}: {} of focus.", length_text(self.model.timers.settings.work)), icon: "alarm-symbolic".into(), urgency: 1, tag: "timer" },
+                Event::CountdownDone(total) => Note { summary: tr("Time's up").into(), body: trf("Your {} countdown is done.", &[&length_text(total)]), icon: "alarm-symbolic".into(), urgency: 2, tag: "timer" },
+                Event::FocusNext(Phase::Work, round) => Note { summary: tr("Back to it").into(), body: trf("Round {}: {} of focus.", &[&round, &length_text(self.model.timers.settings.work)]), icon: "alarm-symbolic".into(), urgency: 1, tag: "timer" },
                 Event::FocusNext(phase, _) => {
-                    let (name, length) = if phase == Phase::LongBreak { ("a long break", self.model.timers.settings.long_break) } else { ("a break", self.model.timers.settings.short_break) };
-                    Note { summary: "Take a break".into(), body: format!("Time for {name}: {}.", length_text(length)), icon: "alarm-symbolic".into(), urgency: 1, tag: "timer" }
+                    let (name, length) = if phase == Phase::LongBreak { (tr("a long break"), self.model.timers.settings.long_break) } else { (tr("a break"), self.model.timers.settings.short_break) };
+                    Note { summary: tr("Take a break").into(), body: trf("Time for {}: {}.", &[&name, &length_text(length)]), icon: "alarm-symbolic".into(), urgency: 1, tag: "timer" }
                 }
             };
             self.send(Command::Notify(note));

@@ -635,6 +635,8 @@ pub fn rows(page: usize, c: &Config, model: &Model, pick: &Pick) -> Vec<Row> {
             row(&["colors", "widgets"], "Desktop widgets", "The clock, headings and cards in the wallpaper's colours, or plain", choice(&[("Tinted", "tinted"), ("Plain", "plain")], if c.colors.widgets.trim().is_empty() { "tinted" } else { c.colors.widgets.trim() })),
             section("Shape", ""),
             row(&["corners"], "Corners", "Of menus, panels, pop-ups and what's in them", choice(&[("Rounded", "rounded"), ("Small", "small"), ("Square", "square")], crate::theme::corners_name(&c.corners))),
+            section("Language", ""),
+            row(&["language"], "Language", "Of the bar, its menus, the launcher, notifications and the lock screen (this window stays English)", choice(&[("As the system", "auto"), ("English", "en"), ("Français", "fr")], if c.language.trim().is_empty() { "auto" } else { c.language.trim() })),
             section("Frosted glass", "The compositor blurs what's behind (niri 26, and others that offer it)"),
             row(&["blur", "dock"], "Dock", "", Control::Switch(c.blur.dock)),
             row(&["blur", "launcher"], "App launcher", "", Control::Switch(c.blur.launcher)),
@@ -724,6 +726,7 @@ pub fn rows(page: usize, c: &Config, model: &Model, pick: &Pick) -> Vec<Row> {
                 list.push(row(&["wallpaper", "live_scale"], "Sharpness", "Made at this share of the screen's size, then scaled up; less costs less", Control::Stepper { value: w.live_scale as i64, min: 25, max: 100, step: 25, unit: "%" }));
                 list.push(row(&["wallpaper", "live_battery"], "Play on battery", "Off: still until the charger's back", Control::Switch(w.live_battery)));
                 list.push(row(&["wallpaper", "live_idle"], "Still when you're away", "Minutes without input before it stops; 0 never", Control::Stepper { value: w.live_idle as i64, min: 0, max: 60, step: 1, unit: "min" }));
+                list.push(row(&["wallpaper", "live_covered"], "Still behind a big window", "When the window in front covers this much of the screen; 0 never", Control::Stepper { value: w.live_covered as i64, min: 0, max: 100, step: 5, unit: "%" }));
             }
             list.push(section("Other", ""));
             list.push(row(&["wallpaper", "enabled"], "Draw the wallpaper", "Off: the desktop is left to another program", Control::Switch(w.enabled)));

@@ -22,6 +22,7 @@ pkgbase = asterism-git
 	optdepends = pipewire: the privacy pill and the visualizer without parec (pw-dump, pw-record)
 	optdepends = networkmanager: Wi-Fi and VPN
 	optdepends = bluez: Bluetooth
+	optdepends = kdeconnect: a phone in the bar: its battery, ringing it, sending it the clipboard
 	optdepends = upower: battery and the lid
 	optdepends = power-profiles-daemon: power profiles
 	optdepends = polkit: asking for passwords when apps need an administrator

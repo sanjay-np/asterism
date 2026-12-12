@@ -17,6 +17,7 @@ optdepends=(
   'pipewire: the privacy pill and the visualizer without parec (pw-dump, pw-record)'
   'networkmanager: Wi-Fi and VPN'
   'bluez: Bluetooth'
+  'kdeconnect: a phone in the bar: its battery, ringing it, sending it the clipboard'
   'upower: battery and the lid'
   'power-profiles-daemon: power profiles'
   'polkit: asking for passwords when apps need an administrator'
@@ -62,7 +63,8 @@ check() {
   cd "$_pkgname"
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
-  cargo test --frozen --release
+  # The pictures compared pixel by pixel are for the project's CI, not for every machine
+  cargo test --frozen --release -- --skip golden
 }
 
 package() {

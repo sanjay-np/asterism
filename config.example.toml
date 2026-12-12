@@ -24,6 +24,7 @@ autohide = false          # the bar hides and leaves its room to windows; touch 
 song_popup = true         # a card with the cover and the title for a moment when the song changes
 polkit_agent = true       # ask for passwords when apps need an administrator's say
 font = "Google Sans Flex" # ships with the bar, as does Poppins; any installed family works
+language = "auto"         # auto (your locale's, from $LANG), en or fr; Settings is in English for now
 icons = "outline"         # outline (thin Material), material (rounded) or phosphor (filled)
 outputs = []              # only these outputs, like ["DP-1"]; empty means all
 
@@ -120,6 +121,7 @@ live_scale = 75           # a video (or big GIF) made at this % of the screen's 
                           # and scaled up by the compositor (blurrier the further); 100 is sharp, about twice the cost
 live_battery = false      # play on battery too
 live_idle = 5             # minutes without input before it stops until you're back; 0 never
+live_covered = 80         # still behind a window covering this % of the screen; 0 never (100: only fullscreen)
 grain = 1.0               # film grain against banding, 0 to 2
 # Without a picture you get a quiet gradient in the scheme's colours. Or, for a painted
 # landscape of the `planet` below instead:
@@ -128,6 +130,11 @@ grain = 1.0               # film grain against banding, 0 to 2
 # terrain = 0.34          # how much of the screen the hills take, 0 to 0.8
 # relief = 1.0            # 0 smooth, 1 normal, 2 wild
 # stars = 0.0             # 0 to 2
+
+# A picture of its own for a screen, by its name (`niri msg outputs`); the others keep `image`.
+# The picker sets these too, with its screen chips, when there's more than one screen.
+# [wallpaper.screens]
+# HDMI-A-1 = "~/Pictures/Wallpapers/city.png"
 
 [launcher]
 terminal = ""             # for terminal apps; empty finds one ($TERMINAL, kitty, foot…)
@@ -236,6 +243,11 @@ corner = true             # the top-left corner opens it
 microphone = true
 camera = true
 screen = true             # niri says what's cast and lets it be stopped; Hyprland only that it is
+
+[phone]
+# A phone paired through KDE Connect (kdeconnectd running): an icon with its charge among the
+# status icons while it's in reach; its menu rings it, pings it or sends it the clipboard.
+enabled = true
 
 [blur]
 # Frosted glass: the compositor blurs what's behind these (niri 26, and others with

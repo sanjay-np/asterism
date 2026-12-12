@@ -307,6 +307,30 @@ pub struct BluetoothDevice {
     pub rssi: Option<i16>,
 }
 
+/// A phone (or tablet) paired through KDE Connect.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Phone {
+    pub id: String,
+    pub name: String,
+    /// "phone", "tablet", … as KDE Connect says.
+    pub kind: String,
+    /// In reach now (same network, or Bluetooth).
+    pub reachable: bool,
+    /// Percent, or -1 when it doesn't say.
+    pub charge: i32,
+    pub charging: bool,
+}
+
+/// What to ask of a phone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhoneAsk {
+    /// Make it ring, to find it.
+    Ring,
+    Ping,
+    /// Send it what's on the clipboard.
+    Clipboard,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Bluetooth {
     pub available: bool,
@@ -625,6 +649,8 @@ pub enum WallpaperRequest {
     /// The next or previous picture in the folder, or (0) one at random.
     Step(i32),
     Set(String),
+    /// A screen (by output name) gets a picture of its own, or (`None`) the main one again.
+    Screen(String, Option<String>),
 }
 
 // ---------------------------------------------------------------- the lot
@@ -638,6 +664,7 @@ pub struct Model {
     pub battery: Battery,
     pub network: Network,
     pub bluetooth: Bluetooth,
+    pub phones: Vec<Phone>,
     pub tray: Vec<TrayItem>,
     pub notifications: Notifications,
     pub brightness: Brightness,
@@ -705,6 +732,8 @@ pub enum Update {
     SystemPower(SystemPower),
     Network(Network),
     Bluetooth(Bluetooth),
+    /// The paired phones, from KDE Connect (none when it isn't running).
+    Phones(Vec<Phone>),
     Tray(Vec<TrayItem>),
     TrayMenu(String, Vec<MenuEntry>),
     Notifications(Notifications),
@@ -756,6 +785,7 @@ impl Model {
             Update::Battery(battery) => self.battery = battery,
             Update::Network(network) => self.network = network,
             Update::Bluetooth(bluetooth) => self.bluetooth = bluetooth,
+            Update::Phones(phones) => self.phones = phones,
             Update::Tray(items) => {
                 self.menus.retain(|id, _| items.iter().any(|item| &item.id == id));
                 self.tray = items;
@@ -901,6 +931,7 @@ pub enum Command {
     ScanWifi,
     ConnectWifi(String),
     SetBluetoothPower(bool),
+    Phone(String, PhoneAsk),
     /// Look for devices nearby for a while.
     ScanBluetooth,
     /// Pair with this device, then trust and connect it.

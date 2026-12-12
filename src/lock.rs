@@ -8,6 +8,7 @@
 //! write to your runtime directory.
 
 use crate::config::Config;
+use crate::i18n::tr;
 use crate::model::Secret;
 use crate::render::Painter;
 use crate::render::text::Font;
@@ -167,16 +168,16 @@ async fn fingerprint(user: String, tell: calloop::channel::Sender<Finger>) -> Op
                     let _ = tell.send(Finger::NoMatch);
                 }
                 "verify-retry-scan" => {
-                    let _ = tell.send(Finger::Retry("Try that again"));
+                    let _ = tell.send(Finger::Retry(tr("Try that again")));
                 }
                 "verify-swipe-too-short" => {
-                    let _ = tell.send(Finger::Retry("A little longer"));
+                    let _ = tell.send(Finger::Retry(tr("A little longer")));
                 }
                 "verify-finger-not-centered" => {
-                    let _ = tell.send(Finger::Retry("Centre your finger"));
+                    let _ = tell.send(Finger::Retry(tr("Centre your finger")));
                 }
                 "verify-remove-and-retry" => {
-                    let _ = tell.send(Finger::Retry("Lift your finger, then try again"));
+                    let _ = tell.send(Finger::Retry(tr("Lift your finger, then try again")));
                 }
                 "verify-disconnected" => {
                     let _ = tell.send(Finger::Gone);
@@ -276,7 +277,7 @@ impl Lock {
         let (_, ch) = text.measure("12:00", clock_font);
         let top = (hf * 0.22).round();
         prims.push(center(text, &now.format("%H:%M").to_string(), clock_font, top, t.color_text));
-        prims.push(center(text, &now.format("%A, %B %-d").to_string(), Font::new(t.text + 5.0), top + ch, t.color_soft));
+        prims.push(center(text, &crate::i18n::date(&now, "%A, %B %-d"), Font::new(t.text + 5.0), top + ch, t.color_soft));
 
         // You, and the field
         let fy = (hf * 0.58).round();
@@ -291,7 +292,7 @@ impl Lock {
         prims.push(Prim::Rect { x: fx, y: fy, w: fw, h: fh, radius: fh / 2.0, color: t.hairline() });
         prims.push(Prim::Rect { x: fx + 1.0, y: fy + 1.0, w: fw - 2.0, h: fh - 2.0, radius: fh / 2.0 - 1.0, color: t.card_deep });
         if self.password.is_empty() {
-            prims.push(center(text, if self.checking { "Checking…" } else { "Password" }, Font::new(t.text + 1.0), fy + 14.0, t.color_soft.alpha(0.6)));
+            prims.push(center(text, if self.checking { tr("Checking…") } else { tr("Password") }, Font::new(t.text + 1.0), fy + 14.0, t.color_soft.alpha(0.6)));
         } else {
             // A dot a character, never the characters
             let n = self.password.len().min(28);
@@ -305,11 +306,11 @@ impl Lock {
         let (message, color) = if !self.message.is_empty() {
             (self.message.clone(), t.warn)
         } else if self.modifiers.caps_lock {
-            ("Caps Lock is on".to_string(), t.warn)
+            (tr("Caps Lock is on").to_string(), t.warn)
         } else if self.finger {
-            ("Touch the fingerprint reader, or type your password".to_string(), t.color_soft.alpha(0.7))
+            (tr("Touch the fingerprint reader, or type your password").to_string(), t.color_soft.alpha(0.7))
         } else {
-            ("Type your password, then Enter".to_string(), t.color_soft.alpha(0.7))
+            (tr("Type your password, then Enter").to_string(), t.color_soft.alpha(0.7))
         };
         if self.finger {
             prims.push(Prim::Icon { x: fx + 16.0, y: fy + (fh - 20.0) / 2.0, size: 20.0, name: "fingerprint".into(), color: t.primary });
@@ -353,7 +354,7 @@ impl Lock {
         match said {
             Finger::Ready => self.finger = true,
             Finger::Matched => return self.unlock(),
-            Finger::NoMatch => self.message = "That fingerprint isn't one of yours".into(),
+            Finger::NoMatch => self.message = tr("That fingerprint isn't one of yours").into(),
             Finger::Retry(why) => self.message = why.into(),
             Finger::Gone => self.finger = false,
         }
@@ -365,7 +366,7 @@ impl Lock {
         if right {
             self.unlock();
         } else {
-            self.message = "That's not it. Try again.".into();
+            self.message = tr("That's not it. Try again.").into();
             self.redraw_all();
         }
     }
@@ -524,6 +525,7 @@ pub fn run(config_path: PathBuf) -> anyhow::Result<()> {
     }
     let _ = std::fs::remove_file(unlock_file());
     let config = Config::load(&config_path);
+    crate::i18n::set(crate::i18n::choose(&config.language));
     let theme = Theme::new(&config);
     let painter = Painter::new(&config.font, &config.icons);
     let conn = Connection::connect_to_env()?;

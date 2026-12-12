@@ -138,14 +138,39 @@ impl App {
         if self.live_held().is_some() {
             return;
         }
-        for backdrop in &mut self.backdrops {
-            let Some(player) = backdrop.live.as_mut() else { continue };
+        for index in 0..self.backdrops.len() {
+            let backdrop = &self.backdrops[index];
+            let Some(player) = backdrop.live.as_ref() else { continue };
+            let (id, covered) = (player.id, self.live_covered(index));
+            if covered != backdrop.covered {
+                log::debug!("live wallpaper {id}: {}", if covered { "still behind a window" } else { "goes on" });
+                self.backdrops[index].covered = covered;
+            }
+            let backdrop = &self.backdrops[index];
             let surf = &backdrop.surf;
-            if player.asked || backdrop.change.is_some() || surf.frame_pending || !surf.configured {
+            if covered || backdrop.change.is_some() || surf.frame_pending || !surf.configured || backdrop.live.as_ref().is_none_or(|p| p.asked) {
                 continue;
             }
-            player.ask();
+            if let Some(player) = self.backdrops[index].live.as_mut() {
+                player.ask();
+            }
         }
+    }
+
+    /// The wallpaper hardly shows: a window in front covers `live_covered` % of its screen or
+    /// more. Its player waits on the frame on screen (nothing asked, nothing decoded) and goes
+    /// on as soon as the window moves, shrinks or closes.
+    fn live_covered(&self, index: usize) -> bool {
+        let share = self.config.wallpaper.live_covered;
+        if share == 0 {
+            return false;
+        }
+        let backdrop = &self.backdrops[index];
+        let Some(name) = self.outputs.info(&backdrop.output).and_then(|i| i.name) else { return false };
+        let compositor = &self.model.compositor;
+        let Some(shown) = compositor.active_on.get(&name) else { return false };
+        let Some(workspace) = compositor.workspaces.iter().find(|w| w.id == *shown) else { return false };
+        crate::live::covered(workspace, (backdrop.surf.w, backdrop.surf.h)) >= share.min(100) as f32 / 100.0 - 0.005
     }
 
     /// A frame came: on screen with it, if its player is still playing.

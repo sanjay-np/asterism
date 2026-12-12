@@ -68,8 +68,8 @@ Options go after `sh -s --`, for example `… | sh -s -- --source`:
 <details>
 <summary>Other ways: the AUR, or building by hand</summary>
 
-**Arch Linux** (AUR, built from the latest commit): `paru -S asterism-git` (or `yay`). It
-installs `/usr/bin/asterism` and the same files system-wide.
+**Arch Linux** (AUR): `paru -S asterism` for tagged releases, or `paru -S asterism-git` for the
+latest commit (or `yay`). Both install `/usr/bin/asterism` and the same files system-wide.
 
 **By hand** (Rust 1.88 or newer, and libxkbcommon):
 
@@ -209,6 +209,10 @@ it watches.
 
 <p align="center"><img src="screenshots/readme/privacy.png" alt="The privacy pill lit in the bar with microphone, camera and screen icons, and its menu: the apps using each, a switch to mute the microphone, and buttons to stop the screen shares" width="55%"></p>
 
+**Your phone.** With KDE Connect running and a phone paired, a phone icon with its charge joins
+the status icons while it's in reach; its menu rings it (to find it), pings it, or sends it
+what's on the clipboard. `[phone] enabled = false` hides it.
+
 **Arranging it.** Drag any item with the middle button to move it along the bar, or drop it
 well off the bar to take it away. For plain left-button drags, turn on arrange mode (Settings →
 Bar → Arrange, or `asterism msg bar arrange`) and press **Done** when finished. Settings → Bar →
@@ -236,7 +240,8 @@ Its button beside the clock, the top-left corner, Mod+Shift+D, or `asterism msg 
 
 - **Timers:** a focus session, or a 5, 10 or 25-minute countdown.
 - **To do:** type a task and press Enter; click to tick it, × to remove it.
-- **Notes:** click and write; Tab switches between the task field and the notes.
+- **Notes:** click and write; Tab switches between the task field and the notes. The arrows,
+  Home/End (Ctrl for the whole text) and Delete move and edit at the cursor.
 
 Both are plain files you can edit anywhere: `~/Documents/Asterism/todo.md` (a Markdown
 checklist) and `notes.md`, saved as you type. Move them with `[day] folder`.
@@ -293,7 +298,7 @@ type to find one. Resting the pointer on a workspace in the bar shows its card a
 
 ### Wallpapers
 
-Your picture on every screen (cover, whole or stretched), or a quiet gradient in the scheme's
+Your picture on every screen (cover, whole or stretched; PNG, JPEG, WebP), or a quiet gradient in the scheme's
 colours. The picker opens with Mod+W, the control centre's Wallpaper tile, or
 `asterism msg wallpaper`.
 
@@ -303,6 +308,8 @@ colours. The picker opens with Mod+W, the control centre's Wallpaper tile, or
 - **Change folder** with the button under the title: your desktop's folder dialog, recent
   folders, or the ones around this one.
 - **Shuffle** (Ctrl+R, or Mod+Shift+W from anywhere) picks one at random.
+- **One screen or all:** with two screens or more, chips beside the search choose which one
+  the picture goes to (or `asterism msg wallpaper screen NAME PATH`).
 - **Along the foot:** how it fills the screen, how often it changes by itself, and whether
   moving ones play.
 
@@ -312,7 +319,8 @@ slide), or always the one you choose.
 <p align="center"><img src="screenshots/readme/transitions.png" alt="Three wallpaper transitions caught halfway: ink, circle and blinds"></p>
 
 **Live wallpapers:** a video (mp4, webm, mkv and more, through `ffmpeg`) or an animated GIF
-works like any picture. It pauses while covered by windows, on battery (unless you allow it),
+works like any picture. It holds still behind a window covering most of the screen (80 %,
+Settings → Wallpaper → Moving wallpapers), on battery (unless you allow it),
 while locked, and when you're away. Settings → Wallpaper → Sharpness trades detail for CPU.
 
 ### Widgets
@@ -380,7 +388,8 @@ level for volume, brightness and keyboard-layout changes, whatever made them.
 ## Settings
 
 The gear in the bar, the control centre's Settings tile, or `asterism msg settings`. An
-ordinary window with pages for Look, Bar, Wallpaper, Desktop, Dock, Pets, Night light, Power,
+ordinary window with pages for Look (which also picks the language: English or French, for the
+bar, its menus, the launcher, notifications and the lock screen; Settings itself is English), Bar, Wallpaper, Desktop, Dock, Pets, Night light, Power,
 Notifications, Weather and Timers; type anywhere to search them all. Changes are written to
 `config.toml` at once, keeping your comments. Its app id is `asterism-settings`, for window
 rules.
@@ -492,12 +501,13 @@ seconds, with no restart; an option you leave out keeps its default.
 
 | Section | Covers |
 |---|---|
-| *(top level)* | `style`, `size`, `position`, `autohide`, `page_style`, `pages`, `font`, `icons`, `corners`, `hot_corner`, `outputs`, `song_popup` |
+| *(top level)* | `language`, `style`, `size`, `position`, `autohide`, `page_style`, `pages`, `font`, `icons`, `corners`, `hot_corner`, `outputs`, `song_popup` |
 | `[clock]` · `[layout]` | Clock format; which modules sit left, centre and right |
 | `[commands]` | Commands for settings, lock, suspend, log out, reboot, power off |
 | `[notifications]` · `[notifications.apps]` | Daemon, timeouts, battery warnings; per-app rules |
-| `[wallpaper]` | Picture, video or GIF, fit, folder, rotation, transitions, live playback |
+| `[wallpaper]` · `[wallpaper.screens]` | Picture, video or GIF, fit, folder, rotation, transitions, live playback; a picture per screen |
 | `[privacy]` | What the privacy pill shows: `microphone`, `camera`, `screen` |
+| `[phone]` | The KDE Connect phone in the status icons: `enabled` |
 | `[colors]` | Accent, colour overrides, icon and widget tinting, app colour files |
 | `[launcher]` · `[weather]` · `[timers]` | Terminal and search engine; place and units; focus lengths |
 | `[lock]` · `[power]` | Idle time, lock before sleep, fingerprint; dim, screens off, sleep, the lid and the power button |
@@ -539,7 +549,7 @@ pinned = ["firefox", "kitty", "org.gnome.Nautilus"]   # desktop file ids, in ord
 | Command | Does |
 |---|---|
 | `launcher`, `control`, `day`, `overview`, `dashboard`, `settings`, `clipboard`, `shortcuts` `[open\|close]` | Toggle (or open / close) that panel |
-| `menu NAME` | Toggle a bar menu: `calendar`, `media`, `sound`, `network`, `bluetooth`, `power`, `session`, `machine`, `traffic`, `keyboard`, `notifications`, `privacy` |
+| `menu NAME` | Toggle a bar menu: `calendar`, `media`, `sound`, `network`, `bluetooth`, `power`, `session`, `machine`, `traffic`, `keyboard`, `notifications`, `privacy`, `phone` |
 | `notifications [clear]` · `dnd` | The notification centre, or clear it · toggle do not disturb |
 | `volume up\|down [PERCENT]` · `volume mute` · `mic mute` | Change the volume and show it · mute · mute the microphone |
 | `brightness up\|down [PERCENT]` · `osd volume\|brightness` | Change the brightness · show a level without changing it |
@@ -579,6 +589,7 @@ pinned = ["firefox", "kitty", "org.gnome.Nautilus"]   # desktop file ids, in ord
 | Video wallpapers | `ffmpeg` |
 | The folder dialog in the wallpaper picker | an xdg-desktop-portal backend with a file chooser |
 | Naming apps in the privacy pill | `pw-dump` (PipeWire) |
+| A phone's battery, ringing it | KDE Connect (`kdeconnectd`) |
 
 ## Your data
 
@@ -632,7 +643,10 @@ Hyprland use layer rules. Solid widgets hide it: lower their background in Setti
 - No 802.1X (enterprise) Wi-Fi. Notification bodies are plain text, with no inline reply.
 - The overview and workspace previews show maps of windows, not live thumbnails.
 - Clipboard history is empty after a restart, by design.
-- The wallpaper picker lists one folder at a time, and one picture covers all screens.
+- The wallpaper picker lists one folder at a time.
+- Only English and French so far, and Settings is in English.
+- The phone link is written against KDE Connect's documented interface but hasn't met a real
+  phone yet.
 - Live wallpapers are drawn by the processor, so a video costs more than in a GPU player.
 - On niri, workspaces beyond those in use all lead to niri's one empty workspace.
 - The privacy pill sees cameras opened by your own processes; on Hyprland it can't stop a share.
@@ -646,8 +660,9 @@ you use, and include `RUST_LOG=debug` output for anything that misbehaves.
 
 ```sh
 cargo run --release                       # run it (stop your running shell first)
-cargo test --release                      # the test suite
-cargo clippy --release
+cargo test --release                      # the test suite (with a few menus compared to tests/golden)
+cargo clippy --release --all-targets -- -D warnings   # as CI runs it
+ASTERISM_WRITE_GOLDEN=1 cargo test --release golden    # after a change meant to alter those menus
 cargo run --example fixtures -- 60        # a fake music player and tray app, for a minute
 ```
 

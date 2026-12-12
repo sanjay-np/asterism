@@ -1,6 +1,7 @@
 //! The launcher: your apps, found as you type, the ones you open most first. It also does
 //! maths (`2*pi`, `=sqrt(2)`), runs commands (`>htop`) and searches the web (`?rust layer shell`).
 
+use crate::i18n::{tr, trf};
 use crate::model::{Command, Model};
 use crate::render::text::{Font, Text};
 use crate::theme::Theme;
@@ -753,7 +754,7 @@ impl Launcher {
         let shown = crate::bar::Ctx::ellipsize_with(view.text, &self.query, big, room);
         let ty = (FIELD_H - qh) / 2.0;
         if self.query.is_empty() {
-            field.prims.push(Prim::Text { x: 50.0, y: ty, text: "Search apps".into(), font: big, color: t.color_soft.alpha(0.55) });
+            field.prims.push(Prim::Text { x: 50.0, y: ty, text: tr("Search apps").into(), font: big, color: t.color_soft.alpha(0.55) });
         } else {
             field.prims.push(Prim::Text { x: 50.0, y: ty, text: shown.clone(), font: big, color: t.color_text });
         }
@@ -766,9 +767,9 @@ impl Launcher {
 
         // A word on what else it does, just under the field where the eye already is
         let hint = if matches!(self.hits.first(), Some(Hit::Emoji(..))) {
-            "Enter copies the emoji · Esc closes"
+            tr("Enter copies the emoji · Esc closes")
         } else {
-            "= maths   ·   > a command   ·   >ssh a host   ·   :emoji   ·   ? the web"
+            tr("= maths   ·   > a command   ·   >ssh a host   ·   :emoji   ·   ? the web")
         };
         let font = Font::new(t.text - 2.0);
         let (hw, hh) = view.text.measure(hint, font);
@@ -809,7 +810,7 @@ impl Launcher {
         };
         if labelled && page == 0 {
             let font = Font::new(t.text - 2.0).weight(600).spacing(1.0);
-            for (row, text) in [(0usize, "MOST USED"), (1, "ALL APPS")] {
+            for (row, text) in [(0usize, tr("MOST USED")), (1, tr("ALL APPS"))] {
                 let (lw, lh) = view.text.measure(text, font);
                 let mut label = Piece::new(format!("launcher.label.{row}"), lw, lh);
                 label.prims.push(Prim::Text { x: 0.0, y: 0.0, text: text.into(), font, color: t.primary });
@@ -837,11 +838,11 @@ impl Launcher {
                     let entry = &self.apps.entries[*i];
                     (entry.name.clone(), String::new(), Some(entry.id.clone()))
                 }
-                Hit::Maths(expression, result) => (format!("= {result}"), format!("{expression} · Enter copies"), None),
-                Hit::Run(command) => (if command.is_empty() { "Run a command".into() } else { command.clone() }, "Run it".into(), None),
-                Hit::Web(question) => (if question.is_empty() { "Search the web".into() } else { question.clone() }, "Search the web".into(), None),
+                Hit::Maths(expression, result) => (format!("= {result}"), trf("{} · Enter copies", &[&expression]), None),
+                Hit::Run(command) => (if command.is_empty() { tr("Run a command").into() } else { command.clone() }, tr("Run it").into(), None),
+                Hit::Web(question) => (if question.is_empty() { tr("Search the web").into() } else { question.clone() }, tr("Search the web").into(), None),
                 Hit::Emoji(_, name) => (name.to_string(), String::new(), None),
-                Hit::Ssh(host) => (host.clone(), "Connect over SSH".into(), None),
+                Hit::Ssh(host) => (host.clone(), tr("Connect over SSH").into(), None),
             };
             let (ix, iy) = ((pw - ICON) / 2.0, 14.0);
             let picture = icon.as_ref().and_then(|id| view.model.app_icons.get(id).cloned().flatten());
@@ -896,7 +897,7 @@ impl Launcher {
             pieces.push(cell);
         }
         if self.hits.is_empty() {
-            let text = "No apps match";
+            let text = tr("No apps match");
             let (w, h) = view.text.measure(text, name_font);
             let mut none = Piece::new("launcher.none", w, h);
             none.prims.push(Prim::Text { x: 0.0, y: 0.0, text: text.into(), font: name_font, color: t.color_soft });

@@ -201,6 +201,10 @@ pub struct WallpaperSettings {
     pub enabled: bool,
     /// A picture instead of the planet's world.
     pub image: String,
+    /// Screens with a picture of their own, by output name (`[wallpaper.screens]`, e.g.
+    /// `HDMI-A-1 = "~/Pictures/city.jpg"`); the others show `image`. The colours still grow
+    /// from `image`.
+    pub screens: std::collections::BTreeMap<String, String>,
     /// Where the wallpaper changer looks for pictures; empty: the picture's own folder, else
     /// ~/Pictures/Wallpapers.
     pub directory: String,
@@ -238,6 +242,20 @@ pub struct WallpaperSettings {
     pub live_battery: bool,
     /// Minutes without input before it stops until you're back; 0 never.
     pub live_idle: u32,
+    /// Still on a screen whose front window covers at least this percent of it (the rest shows
+    /// only in slivers); 0 never.
+    pub live_covered: u32,
+}
+
+impl WallpaperSettings {
+    /// What one screen shows: its own picture when it has one, else the main one.
+    pub fn for_screen(&self, output: &str) -> WallpaperSettings {
+        let mut settings = WallpaperSettings { screens: Default::default(), ..self.clone() };
+        if let Some(own) = self.screens.get(output).filter(|p| !p.trim().is_empty()) {
+            settings.image = own.clone();
+        }
+        settings
+    }
 }
 
 impl Default for WallpaperSettings {
@@ -245,6 +263,7 @@ impl Default for WallpaperSettings {
         Self {
             enabled: true,
             image: String::new(),
+            screens: Default::default(),
             directory: String::new(),
             interval: 0,
             configured: String::new(),
@@ -261,6 +280,7 @@ impl Default for WallpaperSettings {
             live_scale: 75,
             live_battery: false,
             live_idle: 5,
+            live_covered: 80,
         }
     }
 }
@@ -350,6 +370,19 @@ pub struct PrivacySettings {
 impl Default for PrivacySettings {
     fn default() -> Self {
         Self { microphone: true, camera: true, screen: true }
+    }
+}
+
+/// A phone paired through KDE Connect, in the bar's status while it's in reach.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct PhoneSettings {
+    pub enabled: bool,
+}
+
+impl Default for PhoneSettings {
+    fn default() -> Self {
+        Self { enabled: true }
     }
 }
 
@@ -651,6 +684,8 @@ pub struct Config {
     pub corners: String,
     /// The font family; "Google Sans Flex" and "Poppins" ship with the shell.
     pub font: String,
+    /// The shell's language: "auto" (the locale's, from $LANG), "en" or "fr" (`crate::i18n`).
+    pub language: String,
     /// The icon pack: "outline" (Material Symbols, outlined), "material" (filled) or "phosphor".
     pub icons: String,
     /// Only put a bar on these outputs (empty: every output).
@@ -677,6 +712,7 @@ pub struct Config {
     pub pet: PetSettings,
     pub day: DaySettings,
     pub privacy: PrivacySettings,
+    pub phone: PhoneSettings,
     pub dock: DockSettings,
     pub blur: BlurSettings,
 }
@@ -703,6 +739,7 @@ impl Default for Config {
             frame_radius: 22,
             corners: "rounded".into(),
             font: "Google Sans Flex".into(),
+            language: "auto".into(),
             icons: "outline".into(),
             outputs: Vec::new(),
             layout: Layout::default(),
@@ -726,6 +763,7 @@ impl Default for Config {
             pet: PetSettings::default(),
             day: DaySettings::default(),
             privacy: PrivacySettings::default(),
+            phone: PhoneSettings::default(),
             dock: DockSettings::default(),
             blur: BlurSettings::default(),
         }
@@ -861,6 +899,16 @@ pub fn command_available(command: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_screen_can_have_a_picture_of_its_own() {
+        let config: Config = toml::from_str("[wallpaper]\nimage = \"~/main.png\"\n\n[wallpaper.screens]\nHDMI-A-1 = \"~/city.jpg\"\neDP-1 = \"\"\n").unwrap();
+        let w = &config.wallpaper;
+        assert_eq!(w.for_screen("HDMI-A-1").image, "~/city.jpg");
+        assert_eq!(w.for_screen("eDP-1").image, "~/main.png", "an empty entry is no picture of its own");
+        assert_eq!(w.for_screen("DP-2").image, "~/main.png");
+        assert!(w.for_screen("HDMI-A-1").screens.is_empty(), "the other screens' pictures don't touch this one's repaint key");
+    }
 
     #[test]
     fn writes_whole_files_through_links() {

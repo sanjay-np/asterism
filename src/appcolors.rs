@@ -92,11 +92,11 @@ fn foot(p: &Palette) -> String {
     out.push_str(&format!("foreground={}\nbackground={}\n", hex(t.foreground), hex(t.background)));
     out.push_str(&format!("selection-foreground={}\nselection-background={}\n", hex(t.selection_foreground), hex(t.selection_background)));
     out.push_str(&format!("cursor={} {}\n", hex(p.on_primary), hex(t.cursor)));
-    for i in 0..8 {
-        out.push_str(&format!("regular{i}={}\n", hex(t.ansi[i])));
+    for (i, colour) in t.ansi[..8].iter().enumerate() {
+        out.push_str(&format!("regular{i}={}\n", hex(*colour)));
     }
-    for i in 0..8 {
-        out.push_str(&format!("bright{i}={}\n", hex(t.ansi[i + 8])));
+    for (i, colour) in t.ansi[8..].iter().enumerate() {
+        out.push_str(&format!("bright{i}={}\n", hex(*colour)));
     }
     out
 }

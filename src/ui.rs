@@ -243,6 +243,8 @@ pub enum Action {
     RandomWallpaper,
     /// The picker shows all pictures, the still ones or the moving ones.
     WallpaperShow(crate::wallpapers::Show),
+    /// Which screen the picker's choice goes to (`None`: all of them).
+    WallpaperScreen(Option<String>),
     /// Settings, on this page (opened if it isn't).
     OpenSettings(usize),
     /// The picker's list of folders, open or shut; a folder to show; the desktop's dialog.

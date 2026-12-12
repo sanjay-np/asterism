@@ -15,6 +15,8 @@ pub fn decode(data: &[u8], max: u32) -> Option<Arc<Image>> {
     } else if data.starts_with(b"GIF8") {
         // Its first frame
         crate::live::gif_still(data)?
+    } else if data.len() > 12 && data.starts_with(b"RIFF") && &data[8..12] == b"WEBP" {
+        webp(data)?
     } else {
         svg(data, max)?
     };
@@ -48,6 +50,34 @@ fn jpeg(data: &[u8]) -> Option<tiny_skia::Pixmap> {
     let info = decoder.info()?;
     // Opaque, so straight and premultiplied are the same
     tiny_skia::Pixmap::from_vec(pixels, tiny_skia::IntSize::from_wh(info.width as u32, info.height as u32)?)
+}
+
+/// A WebP (an animated one's first frame), by the pure-Rust `image-webp`.
+fn webp(data: &[u8]) -> Option<tiny_skia::Pixmap> {
+    let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(data)).ok()?;
+    let (w, h) = decoder.dimensions();
+    // A header can claim anything: no bigger than the largest screens' pictures
+    if w == 0 || h == 0 || w > 16384 || h > 16384 {
+        return None;
+    }
+    let mut pixels = vec![0; decoder.output_buffer_size()?];
+    decoder.read_image(&mut pixels).ok()?;
+    let rgba: Vec<u8> = if decoder.has_alpha() {
+        // tiny-skia keeps colours premultiplied by their alpha
+        pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| {
+                let a = p[3] as u16;
+                let mul = |c: u8| ((c as u16 * a + 127) / 255) as u8;
+                [mul(p[0]), mul(p[1]), mul(p[2]), p[3]]
+            })
+            .collect()
+    } else {
+        pixels.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect()
+    };
+    tiny_skia::Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(w, h)?)
 }
 
 pub fn svg(data: &[u8], size: u32) -> Option<tiny_skia::Pixmap> {
@@ -340,5 +370,26 @@ pub fn tune_allocator() {
         unsafe {
             mallopt(M_MMAP_THRESHOLD, 1 << 20);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_webp_pictures() {
+        // 2×1: opaque red, then half-see-through white
+        let pixels = [255, 0, 0, 255, 255, 255, 255, 128];
+        let mut file = Vec::new();
+        image_webp::WebPEncoder::new(&mut file).encode(&pixels, 2, 1, image_webp::ColorType::Rgba8).unwrap();
+        let picture = decode(&file, 64).expect("a webp");
+        assert_eq!((picture.width, picture.height), (2, 1));
+        // Kept premultiplied, as tiny-skia wants
+        assert_eq!(&picture.data[..8], &[255, 0, 0, 255, 128, 128, 128, 128]);
+        let mut rgb = Vec::new();
+        image_webp::WebPEncoder::new(&mut rgb).encode(&[0, 0, 255, 10, 20, 30], 2, 1, image_webp::ColorType::Rgb8).unwrap();
+        assert_eq!(&decode(&rgb, 64).unwrap().data[..8], &[0, 0, 255, 255, 10, 20, 30, 255]);
+        assert!(decode(b"RIFF\0\0\0\0WEBPnonsense", 64).is_none(), "a broken file is nothing, not a panic");
     }
 }

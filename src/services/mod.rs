@@ -14,6 +14,7 @@ mod mpris;
 mod network;
 mod niri;
 mod notifications;
+mod phone;
 mod polkit;
 mod portal;
 mod power;
@@ -128,6 +129,7 @@ async fn run(out: Out, mut commands: UnboundedReceiver<Command>, kind: Composito
     };
     let media = session.clone().map(|bus| start_with(out.clone(), bus, mpris::run));
     let tray = session.clone().map(|bus| start_with(out.clone(), bus, tray::run));
+    let phone = session.clone().map(|bus| start_with(out.clone(), bus, phone::run));
     let power = system.clone().map(|bus| start_with(out.clone(), bus, power::run));
     let network = system.clone().map(|bus| start_with(out.clone(), bus, network::run));
     let agent = roles.bluetooth_agent;
@@ -173,6 +175,7 @@ async fn run(out: Out, mut commands: UnboundedReceiver<Command>, kind: Composito
                 let _ = audio.send(command);
             }
             SetPowerProfile(_) => forward(&power, command),
+            Phone(..) => forward(&phone, command),
             SetWifi(_) | ScanWifi | ConnectWifi(_) | ConnectWifiWith(..) | SetVpn(..) => forward(&network, command),
             SetBluetoothPower(_) | BluetoothConnect(..) | ScanBluetooth | BluetoothPair(_) | BluetoothForget(_) | PairAnswer(_) => forward(&bluetooth, command),
             TrayActivate(..) | TraySecondary(..) | TrayScroll(..) | TrayMenu(_) | TrayMenuClick(..) => forward(&tray, command),

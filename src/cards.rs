@@ -1,6 +1,7 @@
 //! Cards that aren't menus: notification pop-ups (and their entries in the centre), and the
 //! little level that shows when the volume or brightness changes.
 
+use crate::i18n::{tr, trf};
 use crate::model::{Command, Notification};
 use crate::render::text::{Font, Text};
 use crate::theme::Theme;
@@ -15,7 +16,7 @@ pub fn ago(time: chrono::DateTime<chrono::Local>) -> String {
     let now = chrono::Local::now();
     let minutes = (now - time).num_minutes();
     if minutes < 1 {
-        "now".into()
+        tr("now").into()
     } else if minutes < 60 {
         format!("{minutes} min")
     } else if minutes < 12 * 60 {
@@ -23,7 +24,7 @@ pub fn ago(time: chrono::DateTime<chrono::Local>) -> String {
     } else if time.date_naive() == now.date_naive() {
         time.format("%H:%M").to_string()
     } else {
-        time.format("%b %-d").to_string()
+        crate::i18n::date(&time, "%b %-d")
     }
 }
 
@@ -183,7 +184,7 @@ pub fn peek(t: &Theme, text: &mut Text, ws: &crate::model::Workspace, icons: &st
     card.pad = 14.0;
     let font = Font::new(t.text - 1.0).weight(600).spacing(0.6);
     let count = ws.windows.len();
-    let title = format!("WORKSPACE {} · {} WINDOW{}", ws.idx, count, if count == 1 { "" } else { "S" });
+    let title = if count == 1 { trf("Workspace {} · 1 window", &[&ws.idx]) } else { trf("Workspace {} · {} windows", &[&ws.idx, &count]) }.to_uppercase();
     let title = crate::bar::Ctx::ellipsize_with(text, &title, font, w - pad * 2.0);
     card.prims.push(Prim::Text { x: pad, y: pad, text: title, font, color: t.primary });
     let (mx, my, mw) = (pad, pad + title_h, w - pad * 2.0);
@@ -297,9 +298,9 @@ pub struct Ask<'a> {
 /// Polkit's question: what it's for, whose password, a field where each character shows as a
 /// small dot (never the character), and the two answers. Centred on a `w`×`h` surface.
 pub fn auth(theme: &Theme, text: &mut Text, request: &crate::model::AuthRequest, typed: usize, w: f32, h: f32) -> Vec<Piece> {
-    let mut who = format!("Password for {}", request.user);
+    let mut who = trf("Password for {}", &[&request.user]);
     if request.waiting > 0 {
-        who.push_str(&format!(" · {} more waiting", request.waiting));
+        who.push_str(&trf(" · {} more waiting", &[&request.waiting]));
     }
     let ask = Ask {
         key: "auth",
@@ -318,6 +319,8 @@ pub fn auth(theme: &Theme, text: &mut Text, request: &crate::model::AuthRequest,
 
 /// The card a password is typed into, centred on a `w`×`h` surface.
 pub fn password_card(theme: &Theme, text: &mut Text, ask: &Ask<'_>, typed: usize, w: f32, h: f32) -> Vec<Piece> {
+    // Its words in the language (polkit's own message, already in the system's, passes as it is)
+    let ask = &Ask { title: tr(ask.title), message: tr(ask.message), note: tr(ask.note), error: tr(ask.error), ok: tr(ask.ok), ok_action: ask.ok_action.clone(), cancel_action: ask.cancel_action.clone(), ..*ask };
     let t = theme;
     let pad = 24.0;
     let inner = AUTH_WIDTH - pad * 2.0;
@@ -360,7 +363,7 @@ pub fn password_card(theme: &Theme, text: &mut Text, ask: &Ask<'_>, typed: usize
     field.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: inner, h: field_h, radius: t.round(14.0), color: t.container_highest });
     if ask.busy {
         let (_, ch) = text.measure("Ag", body);
-        field.prims.push(Prim::Text { x: 16.0, y: (field_h - ch) / 2.0, text: "Checking…".into(), font: body, color: t.color_soft });
+        field.prims.push(Prim::Text { x: 16.0, y: (field_h - ch) / 2.0, text: tr("Checking…").into(), font: body, color: t.color_soft });
     } else {
         let room = ((inner - 40.0) / 16.0) as usize;
         for i in 0..typed.min(room) {
@@ -388,7 +391,7 @@ pub fn password_card(theme: &Theme, text: &mut Text, ask: &Ask<'_>, typed: usize
     // Cancel, then the way forward
     let font = Font::new(t.text).weight(500);
     let mut bx = pad + inner;
-    for (key, label, strong, action) in [(format!("{k}.ok"), ask.ok, true, ask.ok_action.clone()), (format!("{k}.cancel"), "Cancel", false, ask.cancel_action.clone())] {
+    for (key, label, strong, action) in [(format!("{k}.ok"), ask.ok, true, ask.ok_action.clone()), (format!("{k}.cancel"), tr("Cancel"), false, ask.cancel_action.clone())] {
         let (lw, lh) = text.measure(label, font);
         let bw = lw + 32.0;
         bx -= bw;
@@ -421,7 +424,7 @@ pub fn password_card(theme: &Theme, text: &mut Text, ask: &Ask<'_>, typed: usize
 /// A friendly name for a Bluetooth service, from its UUID.
 fn service_name(uuid: &str) -> &'static str {
     let short = uuid.get(4..8).unwrap_or("").to_ascii_lowercase();
-    match short.as_str() {
+    tr(match short.as_str() {
         "110a" | "110b" | "110d" => "audio",
         "110c" | "110e" | "110f" => "media controls",
         "1108" | "1112" | "111e" | "111f" => "calls",
@@ -430,7 +433,7 @@ fn service_name(uuid: &str) -> &'static str {
         "1115" | "1116" => "networking",
         "112f" | "1132" => "contacts and messages",
         _ => "a service",
-    }
+    })
 }
 
 /// A Bluetooth pairing question: a number to check, a code to type here or there, or whether to
@@ -442,13 +445,13 @@ pub fn pair_card(theme: &Theme, text: &mut Text, pairing: &crate::model::Pairing
     let inner = AUTH_WIDTH - pad * 2.0;
     let device = pairing.device.as_str();
     let (title, message, code, field, ok): (String, String, Option<String>, bool, Option<&str>) = match &pairing.ask {
-        PairAsk::Confirm(n) => (format!("Pair with {device}?"), format!("Check that {device} shows this number too."), Some(format!("{:03} {:03}", n / 1000, n % 1000)), false, Some("Pair")),
-        PairAsk::Pin => (format!("Pair with {device}"), format!("Type the PIN {device} shows, or the one it expects (often 0000)."), None, true, Some("Pair")),
-        PairAsk::Passkey => (format!("Pair with {device}"), format!("Type the number {device} shows."), None, true, Some("Pair")),
-        PairAsk::ShowPin(pin) => (format!("Pair with {device}"), format!("Type this on {device}, then Enter there."), Some(pin.clone()), false, None),
-        PairAsk::ShowPasskey(n) => (format!("Pair with {device}"), format!("Type this on {device}, then Enter there."), Some(format!("{n:06}")), false, None),
-        PairAsk::Authorize => (format!("{device} wants to pair"), "Let it pair with this computer?".into(), None, false, Some("Allow")),
-        PairAsk::Service(uuid) => (format!("{device} wants {}", service_name(uuid)), "Let it use that?".into(), None, false, Some("Allow")),
+        PairAsk::Confirm(n) => (trf("Pair with {}?", &[&device]), trf("Check that {} shows this number too.", &[&device]), Some(format!("{:03} {:03}", n / 1000, n % 1000)), false, Some(tr("Pair"))),
+        PairAsk::Pin => (trf("Pair with {}", &[&device]), trf("Type the PIN {} shows, or the one it expects (often 0000).", &[&device]), None, true, Some(tr("Pair"))),
+        PairAsk::Passkey => (trf("Pair with {}", &[&device]), trf("Type the number {} shows.", &[&device]), None, true, Some(tr("Pair"))),
+        PairAsk::ShowPin(pin) => (trf("Pair with {}", &[&device]), trf("Type this on {}, then Enter there.", &[&device]), Some(pin.clone()), false, None),
+        PairAsk::ShowPasskey(n) => (trf("Pair with {}", &[&device]), trf("Type this on {}, then Enter there.", &[&device]), Some(format!("{n:06}")), false, None),
+        PairAsk::Authorize => (trf("{} wants to pair", &[&device]), tr("Let it pair with this computer?").into(), None, false, Some(tr("Allow"))),
+        PairAsk::Service(uuid) => (trf("{} wants {}", &[&device, &tr(service_name(uuid))]), tr("Let it use that?").into(), None, false, Some(tr("Allow"))),
     };
     let mut pieces = Vec::new();
     let mut y = pad;
@@ -506,7 +509,7 @@ pub fn pair_card(theme: &Theme, text: &mut Text, pairing: &crate::model::Pairing
     if let Some(ok) = ok {
         buttons.push(("pair.ok", ok, true, Action::PairAnswer(answer)));
     }
-    buttons.push(("pair.no", if ok.is_some() { "Don't" } else { "Close" }, false, Action::PairAnswer(None)));
+    buttons.push(("pair.no", tr(if ok.is_some() { "Don't" } else { "Close" }), false, Action::PairAnswer(None)));
     for (key, label, strong, action) in buttons {
         let (lw, lh) = text.measure(label, font);
         let bw = lw + 32.0;

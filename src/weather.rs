@@ -76,7 +76,7 @@ pub fn parse(json: &serde_json::Value, place: &str) -> Option<Weather> {
 
 /// What a WMO weather code means, in a few words.
 pub fn describe(code: u8) -> &'static str {
-    match code {
+    crate::i18n::tr(match code {
         0 => "Clear",
         1 => "Mostly clear",
         2 => "Partly cloudy",
@@ -96,7 +96,7 @@ pub fn describe(code: u8) -> &'static str {
         95 => "Thunderstorm",
         96 | 99 => "Thunderstorm with hail",
         _ => "Unknown",
-    }
+    })
 }
 
 /// The bar's icon for a code, by day or by night.

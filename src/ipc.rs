@@ -14,7 +14,7 @@ asterism msg COMMAND
     control [open|close]           Toggle the control centre
     menu NAME                      Toggle a menu: calendar, media, sound, network, bluetooth,
                                    power, session, machine, traffic, keyboard, notifications,
-                                   privacy
+                                   privacy, phone
     notifications [clear]          Toggle the notification centre, or clear it
     dnd                            Toggle do not disturb
     volume up|down [PERCENT]       Change the volume (default 5) and show it
@@ -27,6 +27,7 @@ asterism msg COMMAND
     wallpaper [open|close]         Toggle the wallpaper changer
     wallpaper next|previous|random Change to another picture from the folder
     wallpaper set PATH             Change to this picture
+    wallpaper screen NAME [PATH]   Give one screen (eDP-1, HDMI-A-1…) its own picture, or the main one again
     night-light [on|off]           Turn night light the other way, or on, or off
     shortcuts [open|close]         Toggle the keyboard shortcuts sheet
     clipboard [open|close]         Toggle the clipboard history
@@ -76,6 +77,16 @@ pub fn parse_line(line: &str) -> Result<Request, String> {
         if !path.trim().is_empty() {
             return Ok(Request::Wallpaper(WallpaperRequest::Set(path.to_string())));
         }
+    }
+    // The same for a screen's own picture: `wallpaper screen NAME PATH`
+    if let Some(rest) = rest.strip_prefix("wallpaper")
+        && rest.starts_with(char::is_whitespace)
+        && let Some(rest) = rest.trim_start().strip_prefix("screen")
+        && rest.starts_with(char::is_whitespace)
+        && let Some((name, path)) = rest.trim_start().split_once(char::is_whitespace)
+        && !path.trim().is_empty()
+    {
+        return Ok(Request::Wallpaper(WallpaperRequest::Screen(name.to_string(), Some(path.trim_start().to_string()))));
     }
     parse(&line.split_whitespace().collect::<Vec<_>>())
 }
@@ -173,6 +184,8 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
         ["wallpaper", "previous"] => Request::Wallpaper(WallpaperRequest::Step(-1)),
         ["wallpaper", "random"] => Request::Wallpaper(WallpaperRequest::Step(0)),
         ["wallpaper", "set", path @ ..] if !path.is_empty() => Request::Wallpaper(WallpaperRequest::Set(path.join(" "))),
+        ["wallpaper", "screen", name] => Request::Wallpaper(WallpaperRequest::Screen(name.to_string(), None)),
+        ["wallpaper", "screen", name, path @ ..] if !path.is_empty() => Request::Wallpaper(WallpaperRequest::Screen(name.to_string(), Some(path.join(" ")))),
         ["reload"] => Request::Reload,
         _ => return Err(format!("don't know {:?}", words.join(" "))),
     })
@@ -261,6 +274,9 @@ mod tests {
         assert_eq!(parse_line("wallpaper set /p/My  Art\tx.png\n"), Ok(Request::Wallpaper(WallpaperRequest::Set("/p/My  Art\tx.png".into()))));
         assert!(parse_line("wallpaper set \n").is_err());
         assert!(parse_line("wallpaperset x\n").is_err());
+        assert_eq!(parse(&["wallpaper", "screen", "HDMI-A-1"]), Ok(Request::Wallpaper(WallpaperRequest::Screen("HDMI-A-1".into(), None))));
+        assert_eq!(parse_line("wallpaper screen eDP-1 /p/My  Sea.png\n"), Ok(Request::Wallpaper(WallpaperRequest::Screen("eDP-1".into(), Some("/p/My  Sea.png".into())))));
+        assert_eq!(parse_line("wallpaper screen eDP-1\n"), Ok(Request::Wallpaper(WallpaperRequest::Screen("eDP-1".into(), None))));
         assert_eq!(parse_line("volume up\n"), Ok(Request::Volume(0.05)));
         assert_eq!(parse(&["timer", "25"]), Ok(Request::Timer(TimerAction::Countdown(1500))));
         assert_eq!(parse(&["timer", "1.5m"]), Ok(Request::Timer(TimerAction::Countdown(90))));

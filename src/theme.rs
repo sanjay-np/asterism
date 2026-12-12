@@ -445,8 +445,7 @@ mod tests {
     fn corners_round_every_box_alike() {
         let blue = Rgba { r: 0.2, g: 0.4, b: 0.9, a: 1.0 };
         let with = |corners: &str| {
-            let mut config = Config::default();
-            config.corners = corners.into();
+            let config = Config { corners: corners.into(), ..Config::default() };
             Theme::with_palette(&config, crate::palette::from_source(blue))
         };
         let (usual, small, square, odd) = (with("rounded"), with("Small "), with("square"), with("blobby"));

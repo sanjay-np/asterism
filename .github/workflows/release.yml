@@ -65,8 +65,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # Not the pictures compared pixel by pixel (check.yml runs those): a step of rounding on
+      # another runner's processor shouldn't hold back a release
       - name: Test
-        run: cargo test --release --locked
+        run: cargo test --release --locked -- --skip golden
 
       - name: Build
         run: cargo build --release --locked

@@ -81,6 +81,10 @@ impl App {
     }
 
     pub(super) fn day_focus(&mut self, field: u8) {
+        // Into the notes from elsewhere: the cursor at their end, where writing goes on
+        if field == NOTES_FIELD && self.day_state.day_field != NOTES_FIELD {
+            self.day_state.day_cursor = self.model.day.notes.len();
+        }
         self.day_state.day_field = if self.day_state.day_field == field && field == TASK_FIELD { 0 } else { field };
         self.redraw_day();
     }
@@ -115,7 +119,8 @@ impl App {
             // Esc lets go of a field first, then closes
             Keysym::Escape if field != 0 => self.day_state.day_field = 0,
             Keysym::Escape => return self.close_day(),
-            Keysym::Tab => self.day_state.day_field = if field == TASK_FIELD { NOTES_FIELD } else { TASK_FIELD },
+            Keysym::Tab if field == TASK_FIELD => self.day_focus(NOTES_FIELD),
+            Keysym::Tab => self.day_state.day_field = TASK_FIELD,
             _ if field == TASK_FIELD => match event.keysym {
                 Keysym::Return | Keysym::KP_Enter => {
                     let text = self.day_state.day_typed.trim().to_string();
@@ -134,32 +139,56 @@ impl App {
                     None => return,
                 },
             },
-            _ if field == NOTES_FIELD => match event.keysym {
-                Keysym::Return | Keysym::KP_Enter => {
-                    self.model.day.notes.push('\n');
+            _ if field == NOTES_FIELD => {
+                use crate::day::edit;
+                let notes = &mut self.model.day.notes;
+                let at = &mut self.day_state.day_cursor;
+                *at = edit::fix(notes, *at);
+                let changed = match event.keysym {
+                    Keysym::Return | Keysym::KP_Enter => {
+                        edit::insert(notes, at, "\n");
+                        true
+                    }
+                    // A word at a time with Ctrl
+                    Keysym::BackSpace if ctrl => edit::delete_word(notes, at),
+                    Keysym::BackSpace => edit::backspace(notes, at),
+                    Keysym::Delete | Keysym::KP_Delete => edit::delete(notes, *at),
+                    Keysym::Left | Keysym::KP_Left => {
+                        *at = if ctrl { edit::word_left(notes, *at) } else { edit::left(notes, *at) };
+                        false
+                    }
+                    Keysym::Right | Keysym::KP_Right => {
+                        *at = if ctrl { edit::word_right(notes, *at) } else { edit::right(notes, *at) };
+                        false
+                    }
+                    Keysym::Up | Keysym::KP_Up => {
+                        *at = edit::up(notes, *at);
+                        false
+                    }
+                    Keysym::Down | Keysym::KP_Down => {
+                        *at = edit::down(notes, *at);
+                        false
+                    }
+                    Keysym::Home | Keysym::KP_Home => {
+                        *at = if ctrl { 0 } else { edit::home(notes, *at) };
+                        false
+                    }
+                    Keysym::End | Keysym::KP_End => {
+                        *at = if ctrl { notes.len() } else { edit::end(notes, *at) };
+                        false
+                    }
+                    _ => match plain(&event.utf8) {
+                        Some(text) => {
+                            edit::insert(notes, at, &text);
+                            true
+                        }
+                        None => return,
+                    },
+                };
+                if changed {
                     self.day_changed();
                 }
-                Keysym::BackSpace if ctrl => {
-                    // A word at a time
-                    let notes = &mut self.model.day.notes;
-                    let trimmed = notes.trim_end_matches(' ').len();
-                    let cut = notes[..trimmed].rfind([' ', '\n']).map_or(0, |i| i + 1);
-                    notes.truncate(cut);
-                    self.day_changed();
-                }
-                Keysym::BackSpace => {
-                    if self.model.day.notes.pop().is_some() {
-                        self.day_changed();
-                    }
-                }
-                _ => match plain(&event.utf8) {
-                    Some(text) => {
-                        self.model.day.notes.push_str(&text);
-                        self.day_changed();
-                    }
-                    None => return,
-                },
-            },
+            }
             // Nothing being typed: a letter starts a task
             _ => match plain(&event.utf8) {
                 Some(text) => {

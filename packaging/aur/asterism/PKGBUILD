@@ -1,0 +1,87 @@
+# Maintainer: sanjay-np <https://github.com/sanjay-np>
+
+pkgname=asterism
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="A quiet, minimal desktop shell in pure Rust for niri and Hyprland"
+arch=('x86_64' 'aarch64')
+url="https://github.com/sanjay-np/asterism"
+license=('GPL-3.0-or-later' 'OFL-1.1' 'Apache-2.0' 'MIT' 'Unicode-3.0')
+depends=('gcc-libs' 'glibc' 'libxkbcommon' 'curl')
+makedepends=('cargo')
+optdepends=(
+  'niri: the compositor it is made for (or Hyprland)'
+  'hyprland: the other compositor it runs on'
+  'libpulse: volume, outputs and the visualizer (pactl, parec)'
+  'pipewire: the privacy pill and the visualizer without parec (pw-dump, pw-record)'
+  'networkmanager: Wi-Fi and VPN'
+  'bluez: Bluetooth'
+  'kdeconnect: a phone in the bar: its battery, ringing it, sending it the clipboard'
+  'upower: battery and the lid'
+  'power-profiles-daemon: power profiles'
+  'polkit: asking for passwords when apps need an administrator'
+  'fprintd: fingerprint unlock'
+  'brightnessctl: brightness when logind cannot set it'
+  'wl-clipboard: copying from the clipboard history and the launcher (wl-copy)'
+  'glib2: opening and emptying the trash (gio)'
+  'xdg-desktop-portal: choosing a wallpaper folder'
+  'ffmpeg: video wallpapers'
+  'wf-recorder: screen recording'
+  'slurp: picking a region for recording and text capture'
+  'grim: text capture'
+  'tesseract: text capture (with a tesseract-data-* language)'
+  'noto-fonts-cjk: kanji workspace names'
+  'noto-fonts-emoji: colour emoji in the launcher'
+)
+conflicts=('asterism-git')
+# The source as tagged (git tag vX.Y.Z && git push origin vX.Y.Z). After a new version:
+# set pkgver, run `updpkgsums`, then `makepkg --printsrcinfo > .SRCINFO`.
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  # The pictures compared pixel by pixel are for the project's CI, not for every machine
+  cargo test --frozen --release -- --skip golden
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 target/release/asterism "$pkgdir/usr/bin/asterism"
+
+  # Settings in app launchers, with the mark
+  install -Dm644 contrib/asterism-settings.desktop "$pkgdir/usr/share/applications/asterism-settings.desktop"
+  install -Dm644 assets/logo/asterism.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/asterism.svg"
+
+  # Started with the session by systemd, for those who want it (systemctl --user enable asterism)
+  sed 's|^ExecStart=.*|ExecStart=/usr/bin/asterism|; /^# Installed by hand/d' contrib/asterism.service \
+    | install -Dm644 /dev/stdin "$pkgdir/usr/lib/systemd/user/asterism.service"
+
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 config.example.toml "$pkgdir/usr/share/doc/$pkgname/config.example.toml"
+
+  # The shell's licence, and those of the fonts, icons and emoji list built into it
+  local licenses="$pkgdir/usr/share/licenses/$pkgname"
+  install -Dm644 LICENSE "$licenses/LICENSE"
+  install -Dm644 assets/fonts/GoogleSansFlex-OFL.txt "$licenses/GoogleSansFlex-OFL.txt"
+  install -Dm644 assets/fonts/OFL.txt "$licenses/Poppins-OFL.txt"
+  install -Dm644 assets/icons/material/LICENSE.txt "$licenses/material-icons-LICENSE.txt"
+  install -Dm644 assets/icons/outline/LICENSE.txt "$licenses/material-symbols-LICENSE.txt"
+  install -Dm644 assets/icons/phosphor-fill/LICENSE.txt "$licenses/phosphor-LICENSE.txt"
+  install -Dm644 assets/emoji-LICENSE.txt "$licenses/emoji-LICENSE.txt"
+}

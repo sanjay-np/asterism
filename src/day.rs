@@ -137,9 +137,166 @@ pub fn save(dir: &Path, day: &Day) -> std::io::Result<()> {
     crate::config::write_whole(&dir.join("notes.md"), notes.as_bytes())
 }
 
+/// Typing in the notes at a cursor: a byte offset into the text, kept on a character's edge.
+/// Lines here are the text's own (between newlines), not as wrapped on screen.
+pub mod edit {
+    /// The cursor put back inside the text and on a character's edge (the text may have been
+    /// read again from its file since).
+    pub fn fix(text: &str, at: usize) -> usize {
+        let mut at = at.min(text.len());
+        while !text.is_char_boundary(at) {
+            at -= 1;
+        }
+        at
+    }
+
+    pub fn insert(text: &mut String, at: &mut usize, typed: &str) {
+        *at = fix(text, *at);
+        text.insert_str(*at, typed);
+        *at += typed.len();
+    }
+
+    /// The character before the cursor; false when there's none.
+    pub fn backspace(text: &mut String, at: &mut usize) -> bool {
+        let from = left(text, *at);
+        let changed = from < fix(text, *at);
+        text.replace_range(from..fix(text, *at), "");
+        *at = from;
+        changed
+    }
+
+    /// The character after the cursor; false when there's none.
+    pub fn delete(text: &mut String, at: usize) -> bool {
+        let (at, to) = (fix(text, at), right(text, at));
+        text.replace_range(at..to, "");
+        to > at
+    }
+
+    /// The word before the cursor and the spaces after it (stopping at a line's start).
+    pub fn delete_word(text: &mut String, at: &mut usize) -> bool {
+        let from = word_left(text, *at);
+        let changed = from < fix(text, *at);
+        text.replace_range(from..fix(text, *at), "");
+        *at = from;
+        changed
+    }
+
+    pub fn left(text: &str, at: usize) -> usize {
+        let at = fix(text, at);
+        text[..at].char_indices().next_back().map_or(0, |(i, _)| i)
+    }
+
+    pub fn right(text: &str, at: usize) -> usize {
+        let at = fix(text, at);
+        text[at..].chars().next().map_or(at, |c| at + c.len_utf8())
+    }
+
+    /// The start of the word before (over spaces first), not past a line's start unless
+    /// already there.
+    pub fn word_left(text: &str, at: usize) -> usize {
+        let at = fix(text, at);
+        let before = &text[..at];
+        if before.ends_with('\n') {
+            return at - 1;
+        }
+        let line = before.rfind('\n').map_or(0, |i| i + 1);
+        let trimmed = before[line..].trim_end_matches([' ', '\t']).len() + line;
+        before[line..trimmed].rfind([' ', '\t']).map_or(line, |i| line + i + 1)
+    }
+
+    /// The end of the word after (over spaces first), not past a line's end unless already
+    /// there.
+    pub fn word_right(text: &str, at: usize) -> usize {
+        let at = fix(text, at);
+        let after = &text[at..];
+        if after.starts_with('\n') {
+            return at + 1;
+        }
+        let line = after.find('\n').unwrap_or(after.len());
+        let skipped = after[..line].len() - after[..line].trim_start_matches([' ', '\t']).len();
+        after[skipped..line].find([' ', '\t']).map_or(at + line, |i| at + skipped + i)
+    }
+
+    pub fn home(text: &str, at: usize) -> usize {
+        let at = fix(text, at);
+        text[..at].rfind('\n').map_or(0, |i| i + 1)
+    }
+
+    pub fn end(text: &str, at: usize) -> usize {
+        let at = fix(text, at);
+        text[at..].find('\n').map_or(text.len(), |i| at + i)
+    }
+
+    /// The same column (in characters) on the line above, or its end when it's shorter; the
+    /// text's start from the first line.
+    pub fn up(text: &str, at: usize) -> usize {
+        let start = home(text, at);
+        if start == 0 {
+            return 0;
+        }
+        let column = text[start..fix(text, at)].chars().count();
+        let above = home(text, start - 1);
+        column_on(text, above, column)
+    }
+
+    /// The same column on the line below, or its end; the text's end from the last line.
+    pub fn down(text: &str, at: usize) -> usize {
+        let start = home(text, at);
+        let stop = end(text, at);
+        if stop == text.len() {
+            return text.len();
+        }
+        let column = text[start..fix(text, at)].chars().count();
+        column_on(text, stop + 1, column)
+    }
+
+    fn column_on(text: &str, start: usize, column: usize) -> usize {
+        let stop = end(text, start);
+        text[start..stop].char_indices().nth(column).map_or(stop, |(i, _)| start + i)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notes_are_edited_at_the_cursor() {
+        use edit::*;
+        let mut text = String::from("Buy milk\nCall Ana");
+        let mut at = 3;
+        insert(&mut text, &mut at, "é");
+        assert_eq!((text.as_str(), at), ("Buyé milk\nCall Ana", 5));
+        assert_eq!(left(&text, at), 3, "back over a two-byte character");
+        assert_eq!(fix(&text, 4), 3, "never inside a character");
+        assert!(backspace(&mut text, &mut at));
+        assert_eq!((text.as_str(), at), ("Buy milk\nCall Ana", 3));
+        assert!(delete(&mut text, at));
+        assert_eq!(text, "Buymilk\nCall Ana");
+        text = "Buy milk\nCall Ana".into();
+
+        // Words stop at a line's edges
+        assert_eq!(word_left(&text, 8), 4);
+        assert_eq!(word_left(&text, 4), 0);
+        assert_eq!(word_left(&text, 9), 8, "from a line's start, back over its newline");
+        assert_eq!(word_right(&text, 0), 3);
+        assert_eq!(word_right(&text, 3), 8);
+        assert_eq!(word_right(&text, 8), 9);
+        let mut at = 8;
+        assert!(delete_word(&mut text, &mut at));
+        assert_eq!((text.as_str(), at), ("Buy \nCall Ana", 4));
+        text = "Buy milk\nCall Ana".into();
+
+        // Lines keep their column, or end where the line does
+        assert_eq!((home(&text, 12), end(&text, 12)), (9, 17));
+        assert_eq!(down(&text, 2), 11);
+        assert_eq!(up(&text, 16), 7);
+        assert_eq!(up(&text, 3), 0, "the first line's up is the start");
+        assert_eq!(down(&text, 12), text.len(), "the last line's down is the end");
+        assert_eq!(down("long line\nab", 7), 12, "a short line below: its end");
+        assert!(!backspace(&mut text, &mut 0));
+        assert!(!delete(&mut text, 99), "past the end is the end");
+    }
 
     #[test]
     fn reads_a_checklist() {

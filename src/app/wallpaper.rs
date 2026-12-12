@@ -11,6 +11,13 @@ impl App {
         match request {
             WallpaperRequest::Picker(open) => self.toggle_wallpapers(open),
             WallpaperRequest::Step(step) => self.step_wallpaper(step),
+            WallpaperRequest::Screen(output, path) => {
+                let path = path.map(|p| config::expand_home(p.trim()));
+                match path {
+                    Some(path) if !path.is_file() => log::warn!("no picture at {}", path.display()),
+                    path => self.set_screen_wallpaper(&output, path.as_deref()),
+                }
+            }
             WallpaperRequest::Set(path) => {
                 let path = config::expand_home(path.trim());
                 if path.is_file() {
@@ -31,7 +38,12 @@ impl App {
                 self.close_menu();
                 self.close_panel(PanelKind::Control);
                 self.close_panel(PanelKind::Launcher);
-                self.picker = Some(Picker::new(&self.config.wallpaper));
+                let mut picker = Picker::new(&self.config.wallpaper);
+                picker.screens = self.backdrops.iter().filter_map(|b| self.outputs.info(&b.output).and_then(|i| i.name)).collect();
+                if picker.screens.len() < 2 {
+                    picker.screens.clear();
+                }
+                self.picker = Some(picker);
                 // Like the launcher: the whole output, above everything, the keyboard its own
                 self.open_panel(PanelKind::Wallpapers, Layer::Overlay, Anchor::all(), (0, 0), (0, 0, 0, 0), KeyboardInteractivity::Exclusive, -1);
             }
@@ -49,18 +61,46 @@ impl App {
     /// Puts up the picker's picture with this index, and closes the picker.
     pub(super) fn choose_wallpaper(&mut self, index: usize) {
         let Some(path) = self.picker.as_ref().and_then(|p| p.list.get(index).cloned()) else { return };
+        let screen = self.picker.as_ref().and_then(|p| p.screen.clone());
         self.close_panel(PanelKind::Wallpapers);
-        self.set_wallpaper(&path);
+        self.put_wallpaper(&path, screen);
+    }
+
+    /// From the picker: on the screen it's set to, else on every screen (any screen's own
+    /// picture gives way).
+    fn put_wallpaper(&mut self, path: &std::path::Path, screen: Option<String>) {
+        match screen {
+            Some(name) => self.set_screen_wallpaper(&name, Some(path)),
+            None => {
+                self.set_wallpaper(path);
+                if !self.config.wallpaper.screens.is_empty() {
+                    self.set_setting(&["wallpaper".into(), "screens".into()], &crate::settings::Value::Remove);
+                }
+            }
+        }
+    }
+
+    /// A screen's own picture (written to `[wallpaper.screens]`), or (`None`) back to the main one.
+    pub(super) fn set_screen_wallpaper(&mut self, output: &str, path: Option<&std::path::Path>) {
+        log::info!("wallpaper on {output}: {}", path.map_or("the main one".into(), |p| p.display().to_string()));
+        let value = path.map_or(crate::settings::Value::Remove, |p| crate::settings::Value::Str(p.display().to_string()));
+        self.set_setting(&["wallpaper".into(), "screens".into(), output.to_string()], &value);
     }
 
     /// Another picture from the folder: the next, the previous, or (0) one at random.
     pub(super) fn step_wallpaper(&mut self, step: i32) {
         let folder = wallpapers::directory(&self.config.wallpaper);
-        let current = config::expand_home(self.config.wallpaper.image.trim());
+        // Shuffle in the picker set to one screen changes that screen's
+        let screen = self.picker.as_ref().filter(|_| self.panel_index(PanelKind::Wallpapers).is_some()).and_then(|p| p.screen.clone());
+        let shown = screen.as_deref().map_or_else(|| self.config.wallpaper.image.clone(), |name| self.config.wallpaper.for_screen(name).image);
+        let current = config::expand_home(shown.trim());
         match wallpapers::another(&wallpapers::list(&folder), &current, step) {
             Some(path) => {
                 self.close_panel(PanelKind::Wallpapers);
-                self.set_wallpaper(&path);
+                match screen {
+                    Some(name) => self.set_screen_wallpaper(&name, Some(&path)),
+                    None => self.set_wallpaper(&path),
+                }
             }
             None => log::info!("no other pictures in {}", folder.display()),
         }

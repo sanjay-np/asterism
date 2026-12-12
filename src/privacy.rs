@@ -2,6 +2,7 @@
 //! now, by readable names. The services find them (`services::privacy`, the audio service,
 //! the compositor's casts); this decides what's shown of them.
 
+use crate::i18n::{tr, trf};
 use crate::config::PrivacySettings;
 use crate::launcher::Entry;
 use crate::model::{Cast, CastTarget, Model};
@@ -45,10 +46,10 @@ impl InUse {
     pub fn summary(&self) -> String {
         let mut parts = Vec::new();
         if !self.microphone.is_empty() {
-            parts.push(format!("Microphone: {}", self.microphone.join(", ")));
+            parts.push(trf("Microphone: {}", &[&self.microphone.join(", ")]));
         }
         if !self.camera.is_empty() {
-            parts.push(format!("Camera: {}", self.camera.join(", ")));
+            parts.push(trf("Camera: {}", &[&self.camera.join(", ")]));
         }
         if !self.screen.is_empty() {
             let mut apps: Vec<String> = Vec::new();
@@ -58,8 +59,8 @@ impl InUse {
                     apps.push(app);
                 }
             }
-            let paused = if self.screen.iter().all(|c| !c.active) { " (paused)" } else { "" };
-            parts.push(format!("Screen: {}{paused}", apps.join(", ")));
+            let paused = if self.screen.iter().all(|c| !c.active) { tr(" (paused)") } else { "" };
+            parts.push(trf("Screen: {}{}", &[&apps.join(", "), &paused]));
         }
         parts.join(" · ")
     }
@@ -67,29 +68,29 @@ impl InUse {
 
 /// The app taking a cast, or a word for one not known.
 pub fn cast_app(cast: &Cast) -> String {
-    if cast.app.is_empty() { "An app".into() } else { cast.app.clone() }
+    if cast.app.is_empty() { tr("An app").into() } else { cast.app.clone() }
 }
 
 /// What a cast takes, in a few words.
 fn target_name(cast: &Cast) -> String {
     match &cast.target {
         CastTarget::Output(name) if !name.is_empty() => name.clone(),
-        CastTarget::Output(_) => "The screen".into(),
+        CastTarget::Output(_) => tr("The screen").into(),
         CastTarget::Window(title) if !title.is_empty() => title.clone(),
-        CastTarget::Window(_) => "A window".into(),
-        CastTarget::Nothing => "Nothing chosen yet".into(),
+        CastTarget::Window(_) => tr("A window").into(),
+        CastTarget::Nothing => tr("Nothing chosen yet").into(),
     }
 }
 
 /// What a cast takes, and whether it's paused.
 pub fn cast_target(cast: &Cast) -> String {
     let what = target_name(cast);
-    if cast.active { what } else { format!("{what} · paused") }
+    if cast.active { what } else { trf("{} · paused", &[&what]) }
 }
 
 /// The word on a cast's stop button beside others: its app, else what it takes.
 pub fn cast_stop(cast: &Cast) -> String {
-    if cast.app.is_empty() { format!("Stop {}", target_name(cast)) } else { format!("Stop {}", cast.app) }
+    if cast.app.is_empty() { trf("Stop {}", &[&target_name(cast)]) } else { trf("Stop {}", &[&cast.app]) }
 }
 
 /// A readable name for what a process or stream calls itself: its desktop file's name when

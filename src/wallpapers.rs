@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// Pictures the shell can draw, then the moving ones (`crate::live`).
-const KINDS: [&str; 4] = ["png", "jpg", "jpeg", "gif"];
+const KINDS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 
 /// Thumbnails are cut to the screen's usual shape, so a grid of them lines up.
 pub const THUMB_W: u32 = 384;
@@ -221,6 +221,10 @@ pub struct Picker {
     /// Folders to switch to: lately shown ones, and those beside this one.
     pub recent: Vec<PathBuf>,
     pub inside: Vec<PathBuf>,
+    /// The screens, by output name, when there's more than one; and the one a choice goes to
+    /// (`None`: every screen).
+    pub screens: Vec<String>,
+    pub screen: Option<String>,
 }
 
 pub struct View<'a> {
@@ -253,7 +257,7 @@ impl Picker {
         let selected = list.iter().position(|p| *p == current).unwrap_or(0);
         let recent = recent_folders();
         let inside = subfolders(&folder);
-        Self { list, folder, selected, columns: 4, per_page: 12, query: String::new(), show: Show::All, folders: false, recent, inside }
+        Self { list, folder, selected, columns: 4, per_page: 12, query: String::new(), show: Show::All, folders: false, recent, inside, screens: Vec::new(), screen: None }
     }
 
     /// The pictures shown, by their place in `list`: those of the kind chosen whose names hold
@@ -415,6 +419,23 @@ impl Picker {
             chip.y = bar_y + (FIELD_H - PILL_H) / 2.0;
             x += chip.w + 8.0;
             pieces.push(chip);
+        }
+        // More than one screen: which one a choice goes to, at the row's other end
+        if self.screens.len() > 1 {
+            let mut chips = vec![pill(view, "wallpapers.screen.all", None, "All screens", self.screen.is_none(), Some(Action::WallpaperScreen(None)))];
+            for name in &self.screens {
+                let mut chip = pill(view, &format!("wallpapers.screen.{name}"), None, name, self.screen.as_deref() == Some(name.as_str()), Some(Action::WallpaperScreen(Some(name.clone()))));
+                chip.label = Some(format!("A picture for {name} alone"));
+                chips.push(chip);
+            }
+            let width: f32 = chips.iter().map(|c| c.w).sum::<f32>() + 8.0 * (chips.len() - 1) as f32;
+            let mut cx = (left + span - width).max(x + 16.0);
+            for mut chip in chips {
+                chip.x = cx;
+                chip.y = bar_y + (FIELD_H - PILL_H) / 2.0;
+                cx += chip.w + 8.0;
+                pieces.push(chip);
+            }
         }
 
         // Along the foot: the options, centred, and the page dots over them
@@ -748,7 +769,7 @@ mod tests {
 
     fn picker(names: &[&str]) -> Picker {
         let list = names.iter().map(|n| PathBuf::from(format!("/w/{n}"))).collect();
-        Picker { list, folder: PathBuf::from("/w"), selected: 0, columns: 4, per_page: 12, query: String::new(), show: Show::All, folders: false, recent: Vec::new(), inside: Vec::new() }
+        Picker { list, folder: PathBuf::from("/w"), selected: 0, columns: 4, per_page: 12, query: String::new(), show: Show::All, folders: false, recent: Vec::new(), inside: Vec::new(), screens: Vec::new(), screen: None }
     }
 
     #[test]
@@ -763,7 +784,7 @@ mod tests {
         remember_folder_at(&file, &a);
         assert_eq!(read_folders(&file), [a.clone(), b.clone()], "the newest first, each once");
         std::fs::remove_dir(&b).unwrap();
-        assert_eq!(read_folders(&file), [a.clone()], "gone folders drop out");
+        assert_eq!(read_folders(&file), std::slice::from_ref(&a), "gone folders drop out");
         for i in 0..8 {
             let d = dir.join(format!("d{i}"));
             std::fs::create_dir_all(&d).unwrap();
@@ -831,7 +852,7 @@ mod tests {
         std::fs::create_dir(dir.join("sub.png")).unwrap();
         let names: Vec<String> = list(&dir).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
         // Moving ones too (`crate::live`)
-        assert_eq!(names, ["a.png", "b.JPG", "c.jpeg", "e.gif", "f.MP4"]);
+        assert_eq!(names, ["a.png", "b.JPG", "c.jpeg", "d.webp", "e.gif", "f.MP4"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

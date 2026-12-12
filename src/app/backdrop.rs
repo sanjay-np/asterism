@@ -27,6 +27,8 @@ pub(super) struct Backdrop {
     pub live: Option<crate::live::Player>,
     /// How light the picture is under the bar, along it, for a bare bar's ink.
     pub under_bar: Option<crate::theme::Ground>,
+    /// A window in front covers it (`App::live_covered`), as last seen: for the log.
+    pub covered: bool,
 }
 
 /// Everything a wallpaper is painted from.
@@ -83,7 +85,7 @@ impl App {
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         layer.set_size(0, 0);
         layer.commit();
-        self.backdrops.push(Backdrop { surf, layer, output, shown: None, painting: None, job: None, change: None, release: None, live: None, under_bar: None });
+        self.backdrops.push(Backdrop { surf, layer, output, shown: None, painting: None, job: None, change: None, release: None, live: None, under_bar: None, covered: false });
     }
 
     /// Wallpapers follow the config: on, off, or painted again with new settings.
@@ -108,7 +110,9 @@ impl App {
         // One animation for every screen changing now, a different one from last time
         let mut kind = None;
         let mut picked = false;
-        for backdrop in &mut self.backdrops {
+        // Each screen's own picture, if it has one
+        let screens: Vec<crate::config::WallpaperSettings> = self.backdrops.iter().map(|b| self.config.wallpaper.for_screen(&self.outputs.info(&b.output).and_then(|i| i.name).unwrap_or_default())).collect();
+        for (backdrop, settings) in self.backdrops.iter_mut().zip(screens) {
             let surf = &mut backdrop.surf;
             if !surf.dirty || !surf.configured || surf.w < 1.0 {
                 continue;
@@ -116,12 +120,12 @@ impl App {
             surf.dirty = false;
             let scale = surf.scale();
             let (w, h) = ((surf.w * scale).ceil() as u32, (surf.h * scale).ceil() as u32);
-            let key = crate::world::key(w, h, scale, planet, &self.config.wallpaper, &self.theme.palette);
+            let key = crate::world::key(w, h, scale, planet, &settings, &self.theme.palette);
             if backdrop.shown == Some(key) || backdrop.painting == Some(key) {
                 continue;
             }
             backdrop.painting = Some(key);
-            let job = Job { w, h, scale, planet, settings: self.config.wallpaper.clone(), palette: self.theme.palette };
+            let job = Job { w, h, scale, planet, settings, palette: self.theme.palette };
             // A change of picture on a screen already showing one, at the same size, animates
             let before = backdrop.job.clone().filter(|old| backdrop.shown.is_some() && old.w == w && old.h == h);
             if before.is_some() && !picked {

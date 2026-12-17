@@ -256,6 +256,16 @@ impl WallpaperSettings {
         }
         settings
     }
+
+    /// Whether a screen has a picture of its own.
+    pub fn own(&self, output: &str) -> bool {
+        self.screens.get(output).is_some_and(|p| !p.trim().is_empty())
+    }
+
+    /// Whether any of these screens shows the main picture (yes when there are none to ask).
+    pub fn main_shows(&self, outputs: &[String]) -> bool {
+        outputs.is_empty() || outputs.iter().any(|o| !self.own(o))
+    }
 }
 
 impl Default for WallpaperSettings {
@@ -907,6 +917,8 @@ mod tests {
         assert_eq!(w.for_screen("HDMI-A-1").image, "~/city.jpg");
         assert_eq!(w.for_screen("eDP-1").image, "~/main.png", "an empty entry is no picture of its own");
         assert_eq!(w.for_screen("DP-2").image, "~/main.png");
+        assert!(w.main_shows(&["HDMI-A-1".into(), "eDP-1".into()]), "eDP-1's entry is empty");
+        assert!(!w.main_shows(&["HDMI-A-1".into()]), "every screen has its own");
         assert!(w.for_screen("HDMI-A-1").screens.is_empty(), "the other screens' pictures don't touch this one's repaint key");
     }
 

@@ -132,7 +132,8 @@ grain = 1.0               # film grain against banding, 0 to 2
 # stars = 0.0             # 0 to 2
 
 # A picture of its own for a screen, by its name (`niri msg outputs`); the others keep `image`.
-# The picker sets these too, with its screen chips, when there's more than one screen.
+# The picker sets these too, with its screen chips, when there's more than one screen. With one
+# for every screen, `interval` and `asterism msg wallpaper next` change these (and write them here).
 # [wallpaper.screens]
 # HDMI-A-1 = "~/Pictures/Wallpapers/city.png"
 
@@ -247,6 +248,7 @@ screen = true             # niri says what's cast and lets it be stopped; Hyprla
 [phone]
 # A phone paired through KDE Connect (kdeconnectd running): an icon with its charge among the
 # status icons while it's in reach; its menu rings it, pings it or sends it the clipboard.
+# Asterism never starts kdeconnectd itself; off, it doesn't look for it either.
 enabled = true
 
 [blur]

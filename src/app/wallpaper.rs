@@ -21,7 +21,7 @@ impl App {
             WallpaperRequest::Set(path) => {
                 let path = config::expand_home(path.trim());
                 if path.is_file() {
-                    self.set_wallpaper(&path);
+                    self.set_shown_wallpaper(&path);
                 } else {
                     log::warn!("no picture at {}", path.display());
                 }
@@ -39,7 +39,7 @@ impl App {
                 self.close_panel(PanelKind::Control);
                 self.close_panel(PanelKind::Launcher);
                 let mut picker = Picker::new(&self.config.wallpaper);
-                picker.screens = self.backdrops.iter().filter_map(|b| self.outputs.info(&b.output).and_then(|i| i.name)).collect();
+                picker.screens = self.wallpaper_outputs();
                 if picker.screens.len() < 2 {
                     picker.screens.clear();
                 }
@@ -48,6 +48,11 @@ impl App {
                 self.open_panel(PanelKind::Wallpapers, Layer::Overlay, Anchor::all(), (0, 0), (0, 0, 0, 0), KeyboardInteractivity::Exclusive, -1);
             }
         }
+    }
+
+    /// The screens with a wallpaper of ours, by name.
+    fn wallpaper_outputs(&self) -> Vec<String> {
+        self.backdrops.iter().filter_map(|b| self.outputs.info(&b.output).and_then(|i| i.name)).collect()
     }
 
     /// The picker is gone: its thumbnails go too (they're on disk for next time).
@@ -80,6 +85,15 @@ impl App {
         }
     }
 
+    /// The main picture, so that it's seen: when every screen has one of its own, those give way.
+    fn set_shown_wallpaper(&mut self, path: &std::path::Path) {
+        if self.config.wallpaper.main_shows(&self.wallpaper_outputs()) {
+            self.set_wallpaper(path);
+        } else {
+            self.put_wallpaper(path, None);
+        }
+    }
+
     /// A screen's own picture (written to `[wallpaper.screens]`), or (`None`) back to the main one.
     pub(super) fn set_screen_wallpaper(&mut self, output: &str, path: Option<&std::path::Path>) {
         log::info!("wallpaper on {output}: {}", path.map_or("the main one".into(), |p| p.display().to_string()));
@@ -87,11 +101,17 @@ impl App {
         self.set_setting(&["wallpaper".into(), "screens".into(), output.to_string()], &value);
     }
 
-    /// Another picture from the folder: the next, the previous, or (0) one at random.
+    /// Another picture from the folder: the next, the previous, or (0) one at random. It
+    /// changes the main picture, or each screen's own when no screen shows the main one.
     pub(super) fn step_wallpaper(&mut self, step: i32) {
         let folder = wallpapers::directory(&self.config.wallpaper);
+        let picking = self.panel_index(PanelKind::Wallpapers).is_some();
+        let outputs = self.wallpaper_outputs();
+        if !picking && !self.config.wallpaper.main_shows(&outputs) {
+            return self.step_own_wallpapers(&outputs, &wallpapers::list(&folder), step);
+        }
         // Shuffle in the picker set to one screen changes that screen's
-        let screen = self.picker.as_ref().filter(|_| self.panel_index(PanelKind::Wallpapers).is_some()).and_then(|p| p.screen.clone());
+        let screen = self.picker.as_ref().filter(|_| picking).and_then(|p| p.screen.clone());
         let shown = screen.as_deref().map_or_else(|| self.config.wallpaper.image.clone(), |name| self.config.wallpaper.for_screen(name).image);
         let current = config::expand_home(shown.trim());
         match wallpapers::another(&wallpapers::list(&folder), &current, step) {
@@ -99,11 +119,45 @@ impl App {
                 self.close_panel(PanelKind::Wallpapers);
                 match screen {
                     Some(name) => self.set_screen_wallpaper(&name, Some(&path)),
-                    None => self.set_wallpaper(&path),
+                    None => self.set_shown_wallpaper(&path),
                 }
             }
             None => log::info!("no other pictures in {}", folder.display()),
         }
+    }
+
+    /// Each screen's own picture gives way to another, written in one go.
+    fn step_own_wallpapers(&mut self, outputs: &[String], list: &[std::path::PathBuf], step: i32) {
+        let writes: Vec<_> = outputs
+            .iter()
+            .filter_map(|name| {
+                let current = config::expand_home(self.config.wallpaper.for_screen(name).image.trim());
+                let path = wallpapers::another(list, &current, step)?;
+                log::info!("wallpaper on {name}: {}", path.display());
+                Some((vec!["wallpaper".to_string(), "screens".to_string(), name.clone()], crate::settings::Value::Str(path.display().to_string())))
+            })
+            .collect();
+        if !writes.is_empty() {
+            self.wallpaper_changed = Instant::now();
+            self.set_settings(&writes);
+        }
+    }
+
+    /// The colours for the config as it is, without reading a picture here: an accent or no
+    /// picture says them at once; the picture they grew from last keeps them; another one is
+    /// read on the services thread, and they stay as they are until it's done
+    /// (`wallpaper_palette`).
+    pub(super) fn palette_now(&mut self) -> crate::palette::Palette {
+        let wanted = crate::palette::picture_of(&self.config);
+        if wanted.is_none() {
+            self.grown_from = None;
+            return crate::palette::for_config(&self.config);
+        }
+        if self.grown_from != wanted {
+            self.grown_from = wanted;
+            self.send(Command::WallpaperPalette(self.config.wallpaper.image.clone()));
+        }
+        self.theme.palette
     }
 
     /// Puts up a picture and remembers it. The wallpaper paints on its own thread; the colours
@@ -112,20 +166,16 @@ impl App {
         let image = path.display().to_string();
         log::info!("wallpaper: {image}");
         wallpapers::remember(path, &self.config.wallpaper.configured);
-        self.config.wallpaper.image = image.clone();
+        self.config.wallpaper.image = image;
         self.wallpaper_changed = Instant::now();
-        if self.config.colors.accent.as_deref().and_then(crate::theme::Rgba::hex).is_some() {
-            self.theme = Theme::new(&self.config);
-            self.repaint_everything();
-        } else {
-            self.send(Command::WallpaperPalette(image));
-        }
+        self.palette_now();
         self.sync_backdrops();
     }
 
     /// The colours grown from a picture came back: on with them, if it's still the one up.
     pub(super) fn wallpaper_palette(&mut self, image: String, palette: crate::palette::Palette) {
-        if image != self.config.wallpaper.image {
+        // (or an accent was set meanwhile, which wins)
+        if image != self.config.wallpaper.image || self.grown_from.is_none() {
             return;
         }
         self.theme = Theme::with_palette(&self.config, palette);
@@ -174,19 +224,23 @@ impl App {
     /// comes back when the dialog's answered.
     pub(super) fn choose_wallpaper_folder(&mut self) {
         let start = self.picker.as_ref().map(|p| p.folder.clone()).unwrap_or_else(|| wallpapers::directory(&self.config.wallpaper));
-        let from_picker = self.panel_index(PanelKind::Wallpapers).is_some();
+        let picking = self.panel_index(PanelKind::Wallpapers).is_some();
+        let kept = self.picker.as_ref().filter(|_| picking).map(Picker::kept);
         self.close_panel(PanelKind::Wallpapers);
-        self.folder_asked = Some(from_picker);
+        self.folder_asked = Some(kept);
         self.send(Command::ChooseFolder(start));
     }
 
     pub(super) fn wallpaper_folder_chosen(&mut self, dir: Option<std::path::PathBuf>) {
-        let Some(from_picker) = self.folder_asked.take() else { return };
+        let Some(kept) = self.folder_asked.take() else { return };
         if let Some(dir) = &dir {
             self.set_wallpaper_folder(dir);
         }
-        if from_picker {
+        if let Some(kept) = kept {
             self.toggle_wallpapers(Some(true));
+            if let Some(picker) = self.picker.as_mut() {
+                picker.restore(kept);
+            }
         }
     }
 
@@ -196,8 +250,9 @@ impl App {
         if minutes == 0 || self.wallpaper_changed.elapsed() < Duration::from_secs(minutes as u64 * 60) {
             return;
         }
-        // Not while you're choosing one yourself
-        if self.panel_index(PanelKind::Wallpapers).is_some() {
+        // Not while you're choosing one yourself, nor with a menu open (a screen's own picture
+        // is written to the config, and reading that again closes it): a moment later
+        if self.panel_index(PanelKind::Wallpapers).is_some() || self.popup.is_some() {
             return;
         }
         self.wallpaper_changed = Instant::now();

@@ -73,16 +73,28 @@ where
     Tz::Offset: std::fmt::Display,
 {
     match lang() {
-        Lang::English => time.format(pattern).to_string(),
-        Lang::French => capitalised(&time.format_localized(tr(pattern), chrono::Locale::fr_FR).to_string()),
+        Lang::English => written(time.format(pattern), pattern),
+        Lang::French => capitalised(&written(time.format_localized(tr(pattern), chrono::Locale::fr_FR), pattern)),
     }
+}
+
+/// A formatted date as text. The pattern can be the config's own (`[clock] date`), read again
+/// while it's still being typed: one chrono can't follow (a lone `%`) shows as it's written,
+/// where `to_string` would panic and take the shell with it.
+fn written(date: impl std::fmt::Display, pattern: &str) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    if write!(out, "{date}").is_err() {
+        return pattern.to_string();
+    }
+    out
 }
 
 /// The same for a day without a time.
 pub fn day(date: chrono::NaiveDate, pattern: &str) -> String {
     match lang() {
-        Lang::English => date.format(pattern).to_string(),
-        Lang::French => capitalised(&date.format_localized(tr(pattern), chrono::Locale::fr_FR).to_string()),
+        Lang::English => written(date.format(pattern), pattern),
+        Lang::French => capitalised(&written(date.format_localized(tr(pattern), chrono::Locale::fr_FR), pattern)),
     }
 }
 
@@ -128,6 +140,21 @@ mod tests {
         set(Lang::English);
         assert_eq!(tr("Sound"), "Sound");
         assert_eq!(date(&saturday, "%A, %B %-d"), "Saturday, December 12");
+    }
+
+    /// A date pattern being typed into the config mustn't take the shell down.
+    #[test]
+    fn a_bad_date_pattern_shows_as_written() {
+        use chrono::TimeZone;
+        let time = chrono::Local.with_ymd_and_hms(2026, 12, 12, 9, 30, 0).unwrap();
+        for lang in [Lang::English, Lang::French] {
+            let _speaking = speaking(lang);
+            assert_eq!(date(&time, "%a %"), "%a %");
+            assert_eq!(date(&time, "%Q"), "%Q");
+            // A time of day has no place in a day alone
+            assert_eq!(day(time.date_naive(), "%H:%M"), "%H:%M");
+            assert_eq!(date(&time, "%d/%m"), "12/12");
+        }
     }
 
     #[test]

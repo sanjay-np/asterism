@@ -102,6 +102,19 @@ fn roles(s: &material_colors::scheme::Scheme, source: Rgba) -> Palette {
     }
 }
 
+/// A picture the colours grow from, as it was when they did (it may be changed in place).
+pub type Picture = (String, Option<std::time::SystemTime>);
+
+/// The picture the config's colours grow from; none with an accent set, or without a picture.
+pub fn picture_of(config: &crate::config::Config) -> Option<Picture> {
+    let image = config.wallpaper.image.trim();
+    if image.is_empty() || config.colors.accent.as_deref().and_then(Rgba::hex).is_some() {
+        return None;
+    }
+    let changed = std::fs::metadata(crate::config::expand_home(image)).and_then(|m| m.modified()).ok();
+    Some((image.to_string(), changed))
+}
+
 /// The palette the config asks for: its accent, else the wallpaper's colour, else the default.
 pub fn for_config(config: &crate::config::Config) -> Palette {
     let accent = config.colors.accent.as_deref().and_then(Rgba::hex);

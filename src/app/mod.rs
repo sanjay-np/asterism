@@ -430,9 +430,12 @@ pub struct App {
     launcher: crate::launcher::Launcher,
     /// The wallpaper changer, while it's open; when the picture last changed.
     picker: Option<crate::wallpapers::Picker>,
-    /// The desktop's folder dialog is up: whether it was asked from the picker (which comes
-    /// back after it).
-    folder_asked: Option<bool>,
+    /// The desktop's folder dialog is up; inside, what was set in the picker if it was asked
+    /// from there (it comes back after the dialog, as it was).
+    folder_asked: Option<Option<crate::wallpapers::Kept>>,
+    /// The picture the colours grew from (or are growing from now, on the services thread);
+    /// none when they come from an accent or the default.
+    grown_from: Option<crate::palette::Picture>,
     /// The keyboard shortcuts sheet, while it's open.
     sheet: Option<crate::shortcuts::Sheet>,
     /// The dashboard, while it's open.
@@ -534,6 +537,12 @@ pub struct App {
     day_state: popups::State,
     /// When the to-do list or notes last changed and haven't been written yet.
     day_dirty: Option<Instant>,
+    /// The day as its files last had it (read or written): what changed here is told from it.
+    day_base: crate::day::Day,
+    /// It's being written: the next write waits for this one's answer.
+    day_saving: bool,
+    /// The last write failed: tried again now and then.
+    day_failed: bool,
     idle_inhibit: Option<ZwpIdleInhibitManagerV1>,
     /// Holds the screen awake, on the bar with this id.
     inhibitor: Option<(ZwpIdleInhibitorV1, u32)>,
@@ -718,6 +727,8 @@ impl App {
             Update::WifiJoined(ssid, ok, why) => return self.wifi_joined(ssid, ok, why),
             Update::Pairing(pairing) => return self.pairing(pairing),
             Update::FolderChosen(dir) => return self.wallpaper_folder_chosen(dir),
+            Update::Day(day) => return self.day_read(day),
+            Update::DaySaved(sent, written) => return self.day_saved(&sent, written),
             Update::Spectrum(levels) => {
                 // Thirty a second: only the desktop shows them, the bar needn't hear of it
                 self.model.spectrum = levels;
@@ -822,6 +833,7 @@ impl App {
     fn send_settings(&self) {
         self.send(Command::WeatherSettings(self.config.weather.clone()));
         self.send(Command::LockBeforeSleep(self.config.lock.before_sleep));
+        self.send(Command::WatchPhones(self.config.phone.enabled));
         self.send_notification_rules();
     }
 
@@ -911,7 +923,8 @@ impl App {
         };
         crate::i18n::set(crate::i18n::choose(&self.config.language));
         self.send_settings();
-        self.theme = Theme::new(&self.config);
+        let palette = self.palette_now();
+        self.theme = Theme::with_palette(&self.config, palette);
         self.tools = tools_for(&self.config, self.idle_inhibit.is_some());
         // The same fonts, scanned once: only the family and the icons may change
         self.painter.configure(&self.config.font, &self.config.icons);
@@ -949,9 +962,10 @@ impl App {
             if let Some(picker) = self.picker.as_mut()
                 && picker.folder != folder
             {
-                let show = picker.show;
+                let (kept, screens) = (picker.kept(), std::mem::take(&mut picker.screens));
                 *picker = crate::wallpapers::Picker::new(&self.config.wallpaper);
-                picker.set_show(show);
+                picker.screens = screens;
+                picker.restore(kept);
                 self.model.thumbnails.clear();
                 self.requested.retain(|key| !key.starts_with("thumb:"));
             }
@@ -1320,6 +1334,7 @@ enum Which {
 pub fn run(config_path: PathBuf) -> anyhow::Result<()> {
     let config = Config::load(&config_path);
     crate::i18n::set(crate::i18n::choose(&config.language));
+    let grown_from = crate::palette::picture_of(&config);
     let theme = Theme::new(&config);
     let conn = Connection::connect_to_env().map_err(|e| anyhow::anyhow!("can't reach the Wayland compositor: {e}"))?;
     let (globals, queue) = registry_queue_init::<App>(&conn)?;
@@ -1416,6 +1431,7 @@ pub fn run(config_path: PathBuf) -> anyhow::Result<()> {
         launcher: crate::launcher::Launcher::new(),
         picker: None,
         folder_asked: None,
+        grown_from,
         sheet: None,
         dashboard: None,
         settings: None,
@@ -1476,6 +1492,9 @@ pub fn run(config_path: PathBuf) -> anyhow::Result<()> {
         control_state: popups::State::default(),
         day_state: popups::State::default(),
         day_dirty: None,
+        day_base: Default::default(),
+        day_saving: false,
+        day_failed: false,
         inhibitor: None,
         bars: Vec::new(),
         backdrops: Vec::new(),

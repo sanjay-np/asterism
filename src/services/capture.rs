@@ -130,9 +130,44 @@ async fn screen_text(out: &Out) {
     out.send(Update::Notify(crate::model::Note { summary: format!("Copied {words} word{}", if words == 1 { "" } else { "s" }), body: preview, icon: "edit-copy".into(), urgency: 0, ..Default::default() }));
 }
 
+/// How a recording ended, as a notification: whether it was asked to, how wf-recorder left
+/// (`None`: it had to be killed), and whether there's anything in the file.
+fn recording_note(asked: bool, clean: Option<bool>, path: &Path) -> crate::model::Note {
+    let kept = std::fs::metadata(path).is_ok_and(|m| m.len() > 0);
+    let note = |summary: &str, body: String, urgency| crate::model::Note { summary: summary.into(), body, icon: if urgency == 0 { "video-x-generic" } else { "dialog-warning" }.into(), urgency, ..Default::default() };
+    let shown = path.display().to_string();
+    match (kept, clean) {
+        (true, Some(true)) => note("Recording saved", shown, 0),
+        (true, _) if asked => note("The recording may be cut short", shown, 1),
+        (true, _) => note("The recording stopped by itself", format!("What there is of it: {shown}"), 1),
+        (false, _) => note("The recording failed", "wf-recorder left nothing behind. Run it in a terminal to see why.".into(), 1),
+    }
+}
+
 pub async fn run(out: Out, mut commands: UnboundedReceiver<Command>) {
     let mut recorder: Option<(tokio::process::Child, PathBuf)> = None;
-    while let Some(command) = commands.recv().await {
+    loop {
+        // wf-recorder can go on its own: no encoder, a full disk, a screen unplugged
+        let ended = async {
+            match recorder.as_mut() {
+                Some((child, _)) => child.wait().await,
+                None => std::future::pending().await,
+            }
+        };
+        let command = tokio::select! {
+            command = commands.recv() => match command {
+                Some(command) => command,
+                None => return,
+            },
+            status = ended => {
+                if let Some((_, path)) = recorder.take() {
+                    log::warn!("wf-recorder ended by itself: {status:?}");
+                    out.send(Update::Recording(None));
+                    out.send(Update::Notify(recording_note(false, Some(status.is_ok_and(|s| s.success())), &path)));
+                }
+                continue;
+            }
+        };
         match command {
             Command::ScreenText => {
                 let out = out.clone();
@@ -172,13 +207,33 @@ pub async fn run(out: Out, mut commands: UnboundedReceiver<Command>) {
                     if let Some(pid) = child.id().and_then(|p| rustix::process::Pid::from_raw(p as i32)) {
                         let _ = rustix::process::kill_process(pid, rustix::process::Signal::INT);
                     }
-                    let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
+                    let status = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
                     let _ = child.kill().await;
                     out.send(Update::Recording(None));
-                    out.send(Update::Notify(crate::model::Note { summary: "Recording saved".into(), body: path.display().to_string(), icon: "video-x-generic".into(), urgency: 0, ..Default::default() }));
+                    let clean = status.ok().map(|s| s.is_ok_and(|s| s.success()));
+                    out.send(Update::Notify(recording_note(true, clean, &path)));
                 }
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn says_how_a_recording_ended() {
+        let path = std::env::temp_dir().join(format!("asterism-recording-{}.mp4", std::process::id()));
+        let summary = |asked, clean| recording_note(asked, clean, &path).summary;
+        assert_eq!(summary(true, Some(true)), "The recording failed", "no file, whatever it said");
+        std::fs::write(&path, b"").unwrap();
+        assert_eq!(summary(false, Some(false)), "The recording failed", "an empty file is nothing either");
+        std::fs::write(&path, b"film").unwrap();
+        assert_eq!(summary(true, Some(true)), "Recording saved");
+        assert_eq!(summary(true, None), "The recording may be cut short", "it had to be killed");
+        assert_eq!(summary(false, Some(false)), "The recording stopped by itself");
+        let _ = std::fs::remove_file(&path);
     }
 }

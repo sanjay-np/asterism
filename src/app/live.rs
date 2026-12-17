@@ -129,6 +129,11 @@ impl App {
     pub(super) fn tick_live(&mut self) {
         let any = self.backdrops.iter().any(|b| b.live.is_some()) || self.live_held_since.is_some();
         self.live_locked = any && crate::lock::running();
+        // Held behind a window: Hyprland sends nothing when that window is made smaller, so its
+        // windows are looked at again (niri says every change of size)
+        if self.model.compositor.kind == crate::model::CompositorKind::Hyprland && self.backdrops.iter().any(|b| b.live.is_some() && b.covered) {
+            self.send(Command::RefreshWindows);
+        }
         self.hold_live();
         self.sync_live();
     }

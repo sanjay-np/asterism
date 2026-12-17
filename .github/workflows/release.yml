@@ -25,9 +25,11 @@ on:
 permissions:
   contents: write
 
-# One release at a time, in the order of the pushes
+# One automatic release at a time. GitHub keeps only the newest run waiting in a group and
+# cancels the one that waited before it: fine for main (the newest push holds the others'
+# changes), but a version tag would be lost, so each tag has a group of its own.
 concurrency:
-  group: release
+  group: release-${{ github.ref_type == 'tag' && github.ref || 'main' }}
   cancel-in-progress: false
 
 env:

@@ -2,10 +2,41 @@
 //! Rust ones without a proxy type for every interface.
 
 use std::collections::HashMap;
+use std::time::Duration;
 use zbus::Connection;
 use zbus::zvariant::{OwnedValue, Value};
 
 pub type Props = HashMap<String, OwnedValue>;
+
+/// The session bus, where calls go to whatever apps are running: zbus would wait for good on
+/// one that hangs (stopped in a terminal, stuck), so each call here ends after a while. (The
+/// system bus has none: its calls go to system services, and some rightly take as long as you
+/// do, like pairing or typing a password.)
+pub async fn session() -> zbus::Result<Connection> {
+    zbus::connection::Builder::session()?.method_timeout(Duration::from_secs(5)).build().await
+}
+
+/// The app hangs, as opposed to having refused or gone.
+pub fn timed_out(error: &zbus::Error) -> bool {
+    matches!(error, zbus::Error::InputOutput(error) if error.kind() == std::io::ErrorKind::TimedOut)
+}
+
+/// `get_all` from an app that may be hanging: asked again, less and less often, until it
+/// answers or goes. For tasks of their own.
+pub async fn get_all_patiently(bus: &Connection, dest: &str, path: &str, interface: &str) -> Option<Props> {
+    let mut wait = 2;
+    loop {
+        match bus.call_method(Some(dest), path, Some("org.freedesktop.DBus.Properties"), "GetAll", &(interface,)).await {
+            Ok(reply) => return reply.body().deserialize::<Props>().ok(),
+            Err(error) if timed_out(&error) => {
+                log::debug!("{dest} hangs; asking again in {wait} s");
+                tokio::time::sleep(Duration::from_secs(wait)).await;
+                wait = (wait * 2).min(60);
+            }
+            Err(_) => return None,
+        }
+    }
+}
 
 pub async fn get_all(bus: &Connection, dest: &str, path: &str, interface: &str) -> Option<Props> {
     let reply = bus

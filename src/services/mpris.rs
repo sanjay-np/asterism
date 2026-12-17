@@ -7,11 +7,13 @@ use super::Out;
 use crate::model::{Command, Media, Player, Update};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use zbus::Connection;
 
 const PATH: &str = "/org/mpris/MediaPlayer2";
 const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
+/// How long a player has to answer before the others go on without it.
+const PATIENCE: Duration = Duration::from_secs(1);
 
 struct Mpris {
     bus: Connection,
@@ -19,10 +21,16 @@ struct Mpris {
     track_ids: HashMap<String, String>,
     remembered: Option<String>,
     chosen: Option<String>,
+    /// Players that hang (bus name → its owner): left out, so they don't hold up the rest,
+    /// until they answer (`answered`) or say something.
+    hung: HashMap<String, String>,
+    answered: UnboundedSender<String>,
 }
 
-fn player_from(bus_name: &str, identity: String, props: &Props, track_ids: &mut HashMap<String, String>) -> Player {
+/// A player from its properties, and its track's id (for seeking) if it has one.
+fn player_from(bus_name: &str, identity: String, props: &Props) -> (Player, Option<String>) {
     let status = dbus::text(props, "PlaybackStatus");
+    let mut track_id = None;
     let mut player = Player {
         bus: bus_name.to_string(),
         identity,
@@ -45,10 +53,23 @@ fn player_from(bus_name: &str, identity: String, props: &Props, track_ids: &mut 
         player.length = metadata.get("mpris:length").and_then(|v| dbus::as_f64(v)).unwrap_or(0.0) as i64;
         let track = text("mpris:trackid");
         if !track.is_empty() {
-            track_ids.insert(bus_name.to_string(), track);
+            track_id = Some(track);
         }
     }
-    player
+    (player, track_id)
+}
+
+/// Asks one player what it is and what it plays: `Err` when it hangs, `Ok(None)` when it's gone.
+async fn read_player(bus: &Connection, name: &str) -> Result<Option<(Player, Option<String>)>, tokio::time::error::Elapsed> {
+    tokio::time::timeout(PATIENCE, async {
+        let props = dbus::get_all(bus, name, PATH, PLAYER).await?;
+        let identity = dbus::get(bus, name, PATH, "org.mpris.MediaPlayer2", "Identity")
+            .await
+            .and_then(|v| dbus::as_str(&v))
+            .unwrap_or_else(|| name.trim_start_matches("org.mpris.MediaPlayer2.").split('.').next().unwrap_or("").to_string());
+        Some(player_from(name, identity, &props))
+    })
+    .await
 }
 
 impl Mpris {
@@ -67,20 +88,46 @@ impl Mpris {
     }
 
     async fn refresh(&mut self) {
+        let names = self.names().await;
+        self.hung.retain(|name, _| names.contains(name));
+        // All at once, so one that hangs costs the others `PATIENCE` at most, and only once
+        let mut asking = tokio::task::JoinSet::new();
+        for name in names.into_iter().filter(|n| !self.hung.contains_key(n)) {
+            let bus = self.bus.clone();
+            asking.spawn(async move { (read_player(&bus, &name).await, name) });
+        }
         let mut players = Vec::new();
-        for name in self.names().await {
-            let Some(props) = dbus::get_all(&self.bus, &name, PATH, PLAYER).await else { continue };
-            let identity = dbus::get(&self.bus, &name, PATH, "org.mpris.MediaPlayer2", "Identity")
-                .await
-                .and_then(|v| dbus::as_str(&v))
-                .unwrap_or_else(|| name.trim_start_matches("org.mpris.MediaPlayer2.").split('.').next().unwrap_or("").to_string());
-            let player = player_from(&name, identity, &props, &mut self.track_ids);
-            // A player with nothing to show isn't one
-            if !player.title.is_empty() {
-                players.push(player);
+        while let Some(asked) = asking.join_next().await {
+            match asked {
+                // A player with nothing to show isn't one
+                Ok((Ok(Some((player, track))), name)) if !player.title.is_empty() => {
+                    if let Some(track) = track {
+                        self.track_ids.insert(name, track);
+                    }
+                    players.push(player);
+                }
+                Ok((Err(_), name)) => self.wait_for(name).await,
+                _ => {}
             }
         }
+        // As the bus lists them, whoever answered first
+        players.sort_by(|a, b| a.bus.cmp(&b.bus));
         self.players = players;
+    }
+
+    /// Leaves a player that hangs out of it until it answers.
+    async fn wait_for(&mut self, name: String) {
+        log::info!("{name} hangs: the other players go on without it");
+        let owner = match (zbus::fdo::DBusProxy::new(&self.bus).await, zbus::names::BusName::try_from(name.as_str())) {
+            (Ok(proxy), Ok(name)) => proxy.get_name_owner(name).await.map(|o| o.to_string()).unwrap_or_default(),
+            _ => String::new(),
+        };
+        self.hung.insert(name.clone(), owner);
+        let (bus, answered) = (self.bus.clone(), self.answered.clone());
+        tokio::spawn(async move {
+            dbus::get_all_patiently(&bus, &name, PATH, PLAYER).await;
+            let _ = answered.send(name);
+        });
     }
 
     fn media(&mut self) -> Media {
@@ -96,20 +143,23 @@ impl Mpris {
         Media { players: self.players.clone(), current }
     }
 
-    async fn call(&self, bus_name: &str, method: &str) {
-        dbus::call(&self.bus, bus_name, PATH, PLAYER, method, &()).await;
+    /// Tells a player something without waiting for it: it may take its time, or hang.
+    fn call(&self, player: String, method: &'static str) {
+        let bus = self.bus.clone();
+        tokio::spawn(async move { dbus::call(&bus, &player, PATH, PLAYER, method, &()).await });
     }
 
-    async fn command(&mut self, command: Command, out: &Out) {
+    fn command(&mut self, command: Command, out: &Out) {
         match command {
-            Command::MediaPlayPause(bus) => self.call(&bus, "PlayPause").await,
-            Command::MediaNext(bus) => self.call(&bus, "Next").await,
-            Command::MediaPrevious(bus) => self.call(&bus, "Previous").await,
-            Command::MediaSeek(bus, position) => {
-                if let Some(track) = self.track_ids.get(&bus).cloned()
-                    && let Ok(track) = zbus::zvariant::ObjectPath::try_from(track.as_str())
+            Command::MediaPlayPause(bus) => self.call(bus, "PlayPause"),
+            Command::MediaNext(bus) => self.call(bus, "Next"),
+            Command::MediaPrevious(bus) => self.call(bus, "Previous"),
+            Command::MediaSeek(player, position) => {
+                if let Some(track) = self.track_ids.get(&player).cloned()
+                    && let Ok(track) = zbus::zvariant::OwnedObjectPath::try_from(track)
                 {
-                    dbus::call(&self.bus, &bus, PATH, PLAYER, "SetPosition", &(track, position)).await;
+                    let bus = self.bus.clone();
+                    tokio::spawn(async move { dbus::call(&bus, &player, PATH, PLAYER, "SetPosition", &(track, position)).await });
                 }
             }
             Command::MediaChoose(bus) => {
@@ -192,7 +242,8 @@ fn percent_decode(text: &str) -> String {
 }
 
 pub async fn run(out: Out, bus: Connection, mut commands: UnboundedReceiver<Command>) {
-    let mut mpris = Mpris { bus: bus.clone(), players: Vec::new(), track_ids: HashMap::new(), remembered: None, chosen: None };
+    let (answered, mut answers) = unbounded_channel();
+    let mut mpris = Mpris { bus: bus.clone(), players: Vec::new(), track_ids: HashMap::new(), remembered: None, chosen: None, hung: HashMap::new(), answered };
     mpris.refresh().await;
     out.send(Update::Media(mpris.media()));
 
@@ -215,8 +266,21 @@ pub async fn run(out: Out, bus: Connection, mut commands: UnboundedReceiver<Comm
     loop {
         let settle = tokio::time::sleep(Duration::from_millis(if pending { 80 } else { 3_600_000 }));
         tokio::select! {
-            Some(_) = signals.recv() => pending = true,
-            Some(command) = commands.recv() => mpris.command(command, &out).await,
+            Some(message) = signals.recv() => {
+                // One that hung speaks again
+                if !mpris.hung.is_empty()
+                    && let Some(sender) = message.header().sender()
+                {
+                    mpris.hung.retain(|_, owner| owner != sender.as_str());
+                }
+                pending = true;
+            }
+            Some(name) = answers.recv() => {
+                if mpris.hung.remove(&name).is_some() {
+                    pending = true;
+                }
+            }
+            Some(command) = commands.recv() => mpris.command(command, &out),
             _ = settle, if pending => {
                 pending = false;
                 mpris.refresh().await;

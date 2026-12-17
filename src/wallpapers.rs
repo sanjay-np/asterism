@@ -227,6 +227,13 @@ pub struct Picker {
     pub screen: Option<String>,
 }
 
+/// What you'd set in the picker, kept when it's made again for another folder.
+pub struct Kept {
+    query: String,
+    show: Show,
+    screen: Option<String>,
+}
+
 pub struct View<'a> {
     pub theme: &'a Theme,
     pub text: &'a mut Text,
@@ -258,6 +265,18 @@ impl Picker {
         let recent = recent_folders();
         let inside = subfolders(&folder);
         Self { list, folder, selected, columns: 4, per_page: 12, query: String::new(), show: Show::All, folders: false, recent, inside, screens: Vec::new(), screen: None }
+    }
+
+    pub fn kept(&self) -> Kept {
+        Kept { query: self.query.clone(), show: self.show, screen: self.screen.clone() }
+    }
+
+    /// Back to the words, the kind and the screen (if it's still there) set before.
+    pub fn restore(&mut self, kept: Kept) {
+        self.query = kept.query;
+        self.show = kept.show;
+        self.screen = kept.screen.filter(|s| self.screens.contains(s));
+        self.refilter();
     }
 
     /// The pictures shown, by their place in `list`: those of the kind chosen whose names hold
@@ -817,6 +836,25 @@ mod tests {
         p.query.clear();
         p.type_text("lake");
         assert_eq!(p.shown(), [0]);
+    }
+
+    /// Switching folder makes the picker again; the screen chosen must not turn into "all".
+    #[test]
+    fn another_folder_keeps_the_words_the_kind_and_the_screen() {
+        let mut before = picker(&["a.png", "city.gif"]);
+        before.screens = vec!["eDP-1".into(), "HDMI-A-1".into()];
+        before.screen = Some("HDMI-A-1".into());
+        before.set_show(Show::Moving);
+        before.type_text("city");
+        let mut after = picker(&["b.png", "city-night.gif"]);
+        after.screens = before.screens.clone();
+        after.restore(before.kept());
+        assert_eq!((after.screen.as_deref(), after.query.as_str(), after.show), (Some("HDMI-A-1"), "city", Show::Moving));
+        assert_eq!(after.selected, 1, "picked among what's shown");
+        // That screen was unplugged meanwhile
+        let mut alone = picker(&["b.png"]);
+        alone.restore(before.kept());
+        assert_eq!(alone.screen, None);
     }
 
     #[test]

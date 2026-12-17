@@ -248,6 +248,7 @@ fn matters(event: &str) -> bool {
             | "activelayout"
             | "configreloaded"
             | "changefloatingmode"
+            | "fullscreen"
             | "minimized"
     )
 }
@@ -309,7 +310,10 @@ pub async fn run(out: Out, mut commands: UnboundedReceiver<Command>) {
                     }
                     _ => break,
                 },
-                Some(command) = commands.recv() => hyprland.command(command).await,
+                Some(command) = commands.recv() => match command {
+                    Command::RefreshWindows => pending = true,
+                    command => hyprland.command(command).await,
+                },
                 _ = settle, if pending => {
                     pending = false;
                     let before = hyprland.state.clone();
@@ -330,6 +334,15 @@ mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
     use tokio::net::UnixListener;
+
+    /// What a held live wallpaper goes by: a window's size changes with these.
+    #[test]
+    fn reads_again_when_windows_change_size() {
+        for event in ["fullscreen", "changefloatingmode", "openwindow", "closewindow", "movewindowv2"] {
+            assert!(matters(event), "{event}");
+        }
+        assert!(!matters("submap"));
+    }
 
     #[test]
     fn reads_screencast_events() {

@@ -113,7 +113,7 @@ async fn run(out: Out, mut commands: UnboundedReceiver<Command>, kind: Composito
     let spectrum = start(out.clone(), spectrum::run);
     tokio::spawn(privacy::run(out.clone()));
 
-    let session = match zbus::Connection::session().await {
+    let session = match dbus::session().await {
         Ok(connection) => Some(connection),
         Err(error) => {
             log::warn!("no session bus, so no tray and no music: {error}");
@@ -154,6 +154,7 @@ async fn run(out: Out, mut commands: UnboundedReceiver<Command>, kind: Composito
         tokio::spawn(post_notes(bus, receiver));
         sender
     });
+    let day = start(out.clone(), keep_day);
     let mut awake: Option<tokio::process::Child> = None;
     // Big pictures take a lot of memory while they're decoded: a few thumbnails at a time
     let thumbnails = std::sync::Arc::new(tokio::sync::Semaphore::new(3));
@@ -167,7 +168,7 @@ async fn run(out: Out, mut commands: UnboundedReceiver<Command>, kind: Composito
     while let Some(command) = commands.recv().await {
         use Command::*;
         match command {
-            FocusWorkspace(_) | NextLayout | SetLayout(_) | Quit | FocusWindow(_) | CloseWindow(_) | MoveWindow(..) | StopCast(_) | Monitors(_) => forward(&compositor, command),
+            FocusWorkspace(_) | NextLayout | SetLayout(_) | Quit | FocusWindow(_) | CloseWindow(_) | MoveWindow(..) | RefreshWindows | StopCast(_) | Monitors(_) => forward(&compositor, command),
             MediaPlayPause(_) | MediaNext(_) | MediaPrevious(_) | MediaSeek(..) | MediaChoose(_) | FetchArt(_) => {
                 forward(&media, command)
             }
@@ -175,7 +176,7 @@ async fn run(out: Out, mut commands: UnboundedReceiver<Command>, kind: Composito
                 let _ = audio.send(command);
             }
             SetPowerProfile(_) => forward(&power, command),
-            Phone(..) => forward(&phone, command),
+            Phone(..) | WatchPhones(_) => forward(&phone, command),
             SetWifi(_) | ScanWifi | ConnectWifi(_) | ConnectWifiWith(..) | SetVpn(..) => forward(&network, command),
             SetBluetoothPower(_) | BluetoothConnect(..) | ScanBluetooth | BluetoothPair(_) | BluetoothForget(_) | PairAnswer(_) => forward(&bluetooth, command),
             TrayActivate(..) | TraySecondary(..) | TrayScroll(..) | TrayMenu(_) | TrayMenuClick(..) => forward(&tray, command),
@@ -228,16 +229,8 @@ async fn run(out: Out, mut commands: UnboundedReceiver<Command>, kind: Composito
                     None => out.send(Update::FolderChosen(None)),
                 }
             }
-            DayLoad(dir) => {
-                let out = out.clone();
-                tokio::task::spawn_blocking(move || out.send(Update::Day(crate::day::load(&dir))));
-            }
-            DaySave(dir, day) => {
-                tokio::task::spawn_blocking(move || {
-                    if let Err(error) = crate::day::save(&dir, &day) {
-                        log::warn!("couldn't save the day panel's files in {}: {error}", dir.display());
-                    }
-                });
+            DayLoad(_) | DaySave(..) => {
+                let _ = day.send(command);
             }
             LoadApps => {
                 let out = out.clone();
@@ -369,6 +362,26 @@ pub async fn output(program: &str, args: &[&str]) -> Option<String> {
         return None;
     }
     String::from_utf8(result.stdout).ok()
+}
+
+/// Reads and writes the day panel's files, one after another: a read asked for after a write
+/// must see what it wrote.
+async fn keep_day(out: Out, mut commands: UnboundedReceiver<Command>) {
+    while let Some(command) = commands.recv().await {
+        let out = out.clone();
+        let done = tokio::task::spawn_blocking(move || match command {
+            Command::DayLoad(dir) => out.send(Update::Day(crate::day::load(&dir))),
+            Command::DaySave(dir, base, day) => {
+                let written = crate::day::save(&dir, &base, &day).map_err(|error| {
+                    log::warn!("couldn't save the day panel's files in {}: {error}", dir.display());
+                    error.to_string()
+                });
+                out.send(Update::DaySaved(day, written));
+            }
+            _ => {}
+        });
+        let _ = done.await;
+    }
 }
 
 /// Posts the shell's own notes, one after another (so a note taken back can't overtake the one

@@ -18,6 +18,7 @@ pub static FILES: &[&str] = &[
     "lock.rs",
     "privacy.rs",
     "app/mod.rs",
+    "app/day.rs",
     "app/shell.rs",
     "app/timer.rs",
     "app/wifi.rs",
@@ -118,6 +119,10 @@ pub static ALL: &[(&str, &str)] = &[
     ("Notes", "Notes"),
     ("Click to write…", "Cliquez pour écrire…"),
     ("Kept in {}", "Gardé dans {}"),
+    ("Your files can't be read, so nothing can be changed here. {}", "Vos fichiers sont illisibles : rien ne peut être modifié ici. {}"),
+    ("Not saved yet; trying again. {}", "Pas encore enregistré, nouvel essai en cours. {}"),
+    ("Couldn't save your day", "Impossible d'enregistrer votre journée"),
+    ("Your changes are kept here and tried again. {}", "Vos changements sont conservés et seront réessayés. {}"),
     // The desktop's menus
     ("Your pet", "Votre animal"),
     ("Your {}", "Votre {}"),

@@ -98,6 +98,11 @@ impl Reveal {
     /// The settings changed: always out now, or out with no one on it.
     pub fn settle(&mut self, t: &Timing, now: Instant, held: bool) -> Vec<Effect> {
         if !t.autohide {
+            // A wait begun while it still hid (after `msg dock show`) no longer counts: nothing
+            // would bring it back
+            self.hide_gen += 1;
+            self.show_gen += 1;
+            self.armed = None;
             self.show(true, now);
         } else if self.shown && !self.busy(held) {
             self.hide_later(t, t.hide);
@@ -500,5 +505,23 @@ mod tests {
         assert!(r.toggle(Some(false), &always, Instant::now()).is_empty());
         assert!(r.dock_leave(&always).is_empty(), "no waits to go down");
         assert!(r.shown);
+    }
+
+    #[test]
+    fn a_wait_to_go_down_ends_when_hiding_is_turned_off() {
+        let mut run = Run::new();
+        let e = run.r.toggle(Some(true), &T, run.now);
+        run.apply(e);
+        run.wait(1000);
+        let always = Timing { autohide: false, ..T };
+        let e = run.r.settle(&always, run.now, false);
+        run.apply(e);
+        run.wait(5000);
+        assert!(run.up(), "the wait `msg dock show` began is dropped");
+        // Hiding again, it goes as usual
+        let e = run.r.settle(&T, run.now, false);
+        run.apply(e);
+        run.wait(700);
+        assert!(!run.up());
     }
 }

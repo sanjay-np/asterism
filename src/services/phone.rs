@@ -27,6 +27,14 @@ fn ask_call(ask: PhoneAsk) -> (&'static str, &'static str, &'static str) {
     }
 }
 
+/// Whether the daemon is there. Asked before anything else: a call to a name no one holds
+/// would have the bus start it, again and again after you'd quit it.
+async fn running(bus: &Connection) -> bool {
+    let Ok(proxy) = zbus::fdo::DBusProxy::new(bus).await else { return false };
+    let Ok(name) = zbus::names::BusName::try_from(NAME) else { return false };
+    proxy.name_has_owner(name).await.unwrap_or(false)
+}
+
 /// The ids of paired devices (`devices(onlyReachable, onlyPaired)`), or none when the daemon
 /// isn't there.
 async fn paired(bus: &Connection) -> Option<Vec<String>> {
@@ -35,6 +43,9 @@ async fn paired(bus: &Connection) -> Option<Vec<String>> {
 }
 
 async fn read(bus: &Connection) -> Vec<Phone> {
+    if !running(bus).await {
+        return Vec::new();
+    }
     let Some(ids) = paired(bus).await else { return Vec::new() };
     let mut phones = Vec::new();
     for id in ids {
@@ -59,8 +70,9 @@ async fn read(bus: &Connection) -> Vec<Phone> {
 }
 
 pub async fn run(out: Out, bus: Connection, mut commands: UnboundedReceiver<Command>) {
-    let mut current = read(&bus).await;
-    out.send(Update::Phones(current.clone()));
+    // Nothing is asked until `[phone] enabled` is known
+    let mut wanted = false;
+    let mut current: Vec<Phone> = Vec::new();
     // The daemon's own signals (a device added, reachable, its battery), and it coming or going
     let rules = vec![
         dbus::rule().sender(NAME).map(|r| r.build()),
@@ -70,17 +82,27 @@ pub async fn run(out: Out, bus: Connection, mut commands: UnboundedReceiver<Comm
     let mut pending = false;
     // A phone's battery is sent when it changes, but not every version signals it: a slow look
     let mut ticker = tokio::time::interval(Duration::from_secs(60));
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         let settle = tokio::time::sleep(Duration::from_millis(if pending { 300 } else { 3_600_000 }));
         tokio::select! {
-            Some(_) = signals.recv() => pending = true,
-            _ = ticker.tick() => pending = true,
-            Some(command) = commands.recv() => {
-                if let Command::Phone(id, ask) = command {
+            Some(_) = signals.recv() => pending = wanted,
+            _ = ticker.tick(), if wanted => pending = true,
+            Some(command) = commands.recv() => match command {
+                Command::WatchPhones(on) => {
+                    wanted = on;
+                    pending = on;
+                    if !on && !current.is_empty() {
+                        current.clear();
+                        out.send(Update::Phones(Vec::new()));
+                    }
+                }
+                Command::Phone(id, ask) if running(&bus).await => {
                     let (plugin, interface, method) = ask_call(ask);
                     dbus::call(&bus, NAME, &format!("{}/{plugin}", device_path(&id)), interface, method, &()).await;
                 }
-            }
+                _ => {}
+            },
             _ = settle, if pending => {
                 pending = false;
                 let now = read(&bus).await;

@@ -29,7 +29,10 @@ pub async fn choose_folder(bus: &Connection, title: &str, start: &Path) -> Optio
     options.insert("accept_label", Value::from("Use this folder"));
     options.insert("current_folder", Value::from(start_bytes));
     let asked = bus.call_method(Some("org.freedesktop.portal.Desktop"), "/org/freedesktop/portal/desktop", Some("org.freedesktop.portal.FileChooser"), "OpenFile", &("", title, options)).await;
-    if let Err(error) = asked {
+    // A portal that's slow to start may still show the dialog: its answer is waited for below
+    if let Err(error) = asked
+        && !dbus::timed_out(&error)
+    {
         log::warn!("no folder dialog: {error}");
         return None;
     }

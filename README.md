@@ -244,7 +244,7 @@ Its button beside the clock, the top-left corner, Mod+Shift+D, or `asterism msg 
   Home/End (Ctrl for the whole text) and Delete move and edit at the cursor.
 
 Both are plain files you can edit anywhere: `~/Documents/Asterism/todo.md` (a Markdown
-checklist) and `notes.md`, saved as you type. Move them with `[day] folder`.
+checklist) and `notes.md`, saved as you type; what another program adds meanwhile stays. Move them with `[day] folder`.
 
 ## Launcher
 
@@ -309,7 +309,8 @@ colours. The picker opens with Mod+W, the control centre's Wallpaper tile, or
   folders, or the ones around this one.
 - **Shuffle** (Ctrl+R, or Mod+Shift+W from anywhere) picks one at random.
 - **One screen or all:** with two screens or more, chips beside the search choose which one
-  the picture goes to (or `asterism msg wallpaper screen NAME PATH`).
+  the picture goes to (or `asterism msg wallpaper screen NAME PATH`). When every screen has its
+  own, shuffling and changing by itself move each of them on.
 - **Along the foot:** how it fills the screen, how often it changes by itself, and whether
   moving ones play.
 

@@ -54,11 +54,29 @@ pub fn day(ctx: &mut Ctx<'_>, room: f32) -> Built {
     col.separator();
     col.gap(4.0);
 
+    // The files can't be read or written: said before what it's about
+    let locked = col.ctx.model.day.locked();
+    let trouble = col.ctx.model.day.trouble.as_ref().map(|trouble| match trouble {
+        crate::day::Trouble::Unreadable(why) => trf("Your files can't be read, so nothing can be changed here. {}", &[why]),
+        crate::day::Trouble::Unsaved(why) => trf("Not saved yet; trying again. {}", &[why]),
+    });
+    if let Some(words) = trouble {
+        let font = Font::new(t.text - 1.0);
+        let (_, lh) = col.ctx.text.measure("Ag", font);
+        let lines = col.ctx.text.wrap(&words, font, col.w, 4);
+        let h = lh * lines.len() as f32;
+        let mut piece = Piece::new("day.trouble", col.w, h);
+        for (i, line) in lines.into_iter().enumerate() {
+            piece.prims.push(Prim::Text { x: 0.0, y: i as f32 * lh, text: line, font, color: t.warn });
+        }
+        col.push(piece, h + 8.0);
+    }
+
     // To do: tasks with their boxes, a field to add one
     let tasks = col.ctx.model.day.tasks.clone();
     let label_y = col.y;
     col.label("To do");
-    if tasks.iter().any(|task| task.done) {
+    if !locked && tasks.iter().any(|task| task.done) {
         let font = Font::new(t.text - 2.0).weight(500);
         let (cw, ch) = col.ctx.text.measure(tr("Clear done"), font);
         let mut clear = Piece::new("day.clear", cw, ch);
@@ -85,11 +103,15 @@ pub fn day(ctx: &mut Ctx<'_>, room: f32) -> Built {
         }
         let text = crate::bar::Ctx::ellipsize_with(col.ctx.text, &task.text, font, col.w - 28.0 - 36.0);
         row.prims.push(Prim::Text { x: 32.0, y: ((h - fh) / 2.0).round(), text, font, color: if task.done { t.color_soft.alpha(0.7) } else { t.color_text } });
-        row.highlight = true;
-        row.actions.left = Some(Action::DayToggle(i));
+        row.highlight = !locked;
+        row.actions.left = (!locked).then_some(Action::DayToggle(i));
         row.x = PAD;
         row.y = col.y;
         col.pieces.push(row);
+        if locked {
+            col.gap(h + 2.0);
+            continue;
+        }
         let mut remove = Piece::new(format!("day.task.{i}.x"), 24.0, h);
         remove.prims.push(Prim::Icon { x: 4.0, y: (h - 16.0) / 2.0, size: 16.0, name: "close".into(), color: t.color_soft.alpha(0.8) });
         remove.label = Some(tr("Remove").into());
@@ -120,7 +142,9 @@ pub fn day(ctx: &mut Ctx<'_>, room: f32) -> Built {
     }
     add.highlight = true;
     add.actions.left = Some(Action::DayFocus(1));
-    col.push(add, fh2 + 10.0);
+    if !locked {
+        col.push(add, fh2 + 10.0);
+    }
     col.separator();
     col.gap(4.0);
 
@@ -162,7 +186,7 @@ pub fn day(ctx: &mut Ctx<'_>, room: f32) -> Built {
     let writing = field == 2;
     let empty = notes.trim().is_empty();
     if empty {
-        lines = vec![if writing { String::new() } else { tr("Click to write…").into() }];
+        lines = vec![if writing { String::new() } else { if locked { String::new() } else { tr("Click to write…").into() } }];
         cursor = (0, 0.0);
     }
     if lines.len() > lines_room {
@@ -183,7 +207,7 @@ pub fn day(ctx: &mut Ctx<'_>, room: f32) -> Built {
         let (row, x) = cursor;
         area.prims.push(Prim::Rect { x: 15.0 + x, y: 12.0 + row as f32 * lh, w: 2.0, h: lh - 4.0, radius: 1.0, color: t.primary });
     }
-    area.actions.left = Some(Action::DayFocus(2));
+    area.actions.left = (!locked).then_some(Action::DayFocus(2));
     area.blocks = true;
     col.push(area, ah + 8.0);
     let folder = crate::day::folder(&col.ctx.config.day.folder);

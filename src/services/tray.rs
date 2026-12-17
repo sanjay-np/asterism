@@ -155,7 +155,24 @@ struct Tray {
     owners: HashMap<String, (String, String)>,
     /// Items whose menu is being shown, refreshed when it changes.
     open_menus: HashSet<String>,
+    /// Items asked what they are, each by a task of its own (an app that hangs mustn't hold up
+    /// the others).
+    asked: HashMap<String, Asked>,
+    turn: u64,
+    answers: UnboundedSender<Answer>,
 }
+
+struct Asked {
+    /// Which asking it was: the answer of an item that went and came back since is dropped.
+    turn: u64,
+    /// Not answered yet (one asking at a time); and whether it changed meanwhile, so it's
+    /// asked again after.
+    waiting: bool,
+    again: bool,
+}
+
+/// What an item said of itself: its id, the turn it was asked in, its properties if it did.
+type Answer = (String, u64, Option<Props>);
 
 impl Tray {
     async fn owner(&self, bus_name: &str) -> String {
@@ -206,17 +223,41 @@ impl Tray {
         crate::images::from_argb(w as u32, h as u32, &bytes)
     }
 
-    async fn fetch(&mut self, id: &str) {
-        let (bus_name, path) = split(id);
-        let Some(props) = dbus::get_all(&self.bus, bus_name, path, ITEM).await else {
-            // Some items only speak the freedesktop name of the interface
-            if let Some(props) = dbus::get_all(&self.bus, bus_name, path, "org.freedesktop.StatusNotifierItem").await {
-                return self.store(id, props).await;
-            }
-            log::debug!("tray: {id} doesn't answer");
+    /// Asks an item what it is; the answer comes back to `answered`.
+    fn fetch(&mut self, id: &str) {
+        if let Some(asked) = self.asked.get_mut(id).filter(|a| a.waiting) {
+            asked.again = true;
             return;
-        };
-        self.store(id, props).await;
+        }
+        self.turn += 1;
+        let turn = self.turn;
+        self.asked.insert(id.to_string(), Asked { turn, waiting: true, again: false });
+        let (bus, answers, id) = (self.bus.clone(), self.answers.clone(), id.to_string());
+        tokio::spawn(async move {
+            let (bus_name, path) = split(&id);
+            let mut props = dbus::get_all_patiently(&bus, bus_name, path, ITEM).await;
+            if props.is_none() {
+                // Some items only speak the freedesktop name of the interface
+                props = dbus::get_all_patiently(&bus, bus_name, path, "org.freedesktop.StatusNotifierItem").await;
+            }
+            let _ = answers.send((id, turn, props));
+        });
+    }
+
+    async fn answered(&mut self, (id, turn, props): Answer) {
+        let Some(asked) = self.asked.get_mut(&id).filter(|a| a.turn == turn) else { return };
+        asked.waiting = false;
+        let again = asked.again;
+        match props {
+            Some(props) => {
+                self.store(&id, props).await;
+                self.publish();
+            }
+            None => log::debug!("tray: {id} doesn't answer"),
+        }
+        if again {
+            self.fetch(&id);
+        }
     }
 
     async fn store(&mut self, id: &str, props: Props) {
@@ -255,6 +296,7 @@ impl Tray {
         self.owners.remove(id);
         self.order.retain(|o| o != id);
         self.open_menus.remove(id);
+        self.asked.remove(id);
     }
 
     fn publish(&self) {
@@ -268,34 +310,18 @@ impl Tray {
         self.out.send(Update::Tray(items));
     }
 
-    async fn menu(&mut self, id: &str) {
+    /// Reads an item's menu, in a task of its own like the rest of what apps are asked.
+    fn menu(&mut self, id: &str) {
         let Some((owner, path)) = self.owners.get(id).cloned() else { return };
         if path.len() <= 1 {
             return;
         }
-        let _ = self.bus.call_method(Some(owner.as_str()), path.as_str(), Some(MENU), "AboutToShow", &(0i32,)).await;
-        let reply = self.bus.call_method(Some(owner.as_str()), path.as_str(), Some(MENU), "GetLayout", &(0i32, -1i32, Vec::<String>::new())).await;
-        let entries = match reply {
-            Ok(reply) => match reply.body().deserialize::<(u32, Layout)>() {
-                Ok((_, layout)) => {
-                    let _ = (layout.id, &layout.props);
-                    layout.children.iter().filter_map(|c| parse_child(c)).collect()
-                }
-                Err(error) => {
-                    log::warn!("tray menu of {id}: {error}");
-                    Vec::new()
-                }
-            },
-            Err(error) => {
-                log::warn!("tray menu of {id}: {error}");
-                Vec::new()
-            }
-        };
         self.open_menus.insert(id.to_string());
-        self.out.send(Update::TrayMenu(id.to_string(), entries));
+        let (bus, out, id) = (self.bus.clone(), self.out.clone(), id.to_string());
+        tokio::spawn(async move { out.send(Update::TrayMenu(id.clone(), read_menu(&bus, &id, &owner, &path).await)) });
     }
 
-    async fn command(&mut self, command: Command) {
+    fn command(&mut self, command: Command) {
         let call = |id: &str, method: &'static str, x: i32, y: i32| {
             let (bus_name, path) = split(id);
             let (bus_name, path) = (bus_name.to_string(), path.to_string());
@@ -307,18 +333,43 @@ impl Tray {
             Command::TrayActivate(id, x, y) => call(&id, "Activate", x, y),
             Command::TraySecondary(id, x, y) => call(&id, "SecondaryActivate", x, y),
             Command::TrayScroll(id, delta) => {
-                let (bus_name, path) = split(&id);
-                dbus::call(&self.bus, bus_name, path, ITEM, "Scroll", &(delta, "vertical")).await;
+                let bus = self.bus.clone();
+                tokio::spawn(async move {
+                    let (bus_name, path) = split(&id);
+                    dbus::call(&bus, bus_name, path, ITEM, "Scroll", &(delta, "vertical")).await;
+                });
             }
-            Command::TrayMenu(id) => self.menu(&id).await,
+            Command::TrayMenu(id) => self.menu(&id),
             Command::TrayMenuClick(id, entry) => {
                 if let Some((owner, path)) = self.owners.get(&id).cloned() {
                     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as u32).unwrap_or(0);
-                    dbus::call(&self.bus, &owner, &path, MENU, "Event", &(entry, "clicked", Value::I32(0), stamp)).await;
+                    let bus = self.bus.clone();
+                    tokio::spawn(async move { dbus::call(&bus, &owner, &path, MENU, "Event", &(entry, "clicked", Value::I32(0), stamp)).await });
                 }
                 self.open_menus.remove(&id);
             }
             _ => {}
+        }
+    }
+}
+
+async fn read_menu(bus: &Connection, id: &str, owner: &str, path: &str) -> Vec<MenuEntry> {
+    let _ = bus.call_method(Some(owner), path, Some(MENU), "AboutToShow", &(0i32,)).await;
+    let reply = bus.call_method(Some(owner), path, Some(MENU), "GetLayout", &(0i32, -1i32, Vec::<String>::new())).await;
+    match reply {
+        Ok(reply) => match reply.body().deserialize::<(u32, Layout)>() {
+            Ok((_, layout)) => {
+                let _ = (layout.id, &layout.props);
+                layout.children.iter().filter_map(|c| parse_child(c)).collect()
+            }
+            Err(error) => {
+                log::warn!("tray menu of {id}: {error}");
+                Vec::new()
+            }
+        },
+        Err(error) => {
+            log::warn!("tray menu of {id}: {error}");
+            Vec::new()
         }
     }
 }
@@ -335,7 +386,8 @@ pub async fn run(out: Out, bus: Connection, mut commands: UnboundedReceiver<Comm
     let host = format!("org.kde.StatusNotifierHost-{}", std::process::id());
     let _ = bus.request_name(host.as_str()).await;
 
-    let mut tray = Tray { bus: bus.clone(), out: out.clone(), order: Vec::new(), items: HashMap::new(), owners: HashMap::new(), open_menus: HashSet::new() };
+    let (answers, mut answered) = unbounded_channel();
+    let mut tray = Tray { bus: bus.clone(), out: out.clone(), order: Vec::new(), items: HashMap::new(), owners: HashMap::new(), open_menus: HashSet::new(), asked: HashMap::new(), turn: 0, answers };
 
     if own_watcher {
         log::info!("tray: watching for background apps");
@@ -345,7 +397,7 @@ pub async fn run(out: Out, bus: Connection, mut commands: UnboundedReceiver<Comm
         dbus::call(&bus, WATCHER, WATCHER_PATH, WATCHER, "RegisterStatusNotifierHost", &(host.as_str(),)).await;
         if let Some(value) = dbus::get(&bus, WATCHER, WATCHER_PATH, WATCHER, "RegisteredStatusNotifierItems").await {
             for id in dbus::as_strings(&value) {
-                tray.fetch(&id).await;
+                tray.fetch(&id);
             }
         }
     }
@@ -363,10 +415,8 @@ pub async fn run(out: Out, bus: Connection, mut commands: UnboundedReceiver<Comm
     loop {
         let settle = tokio::time::sleep(Duration::from_millis(if dirty.is_empty() { 3_600_000 } else { 100 }));
         tokio::select! {
-            Some(WatcherEvent::Added(id)) = watcher_events.recv() => {
-                tray.fetch(&id).await;
-                tray.publish();
-            }
+            Some(WatcherEvent::Added(id)) = watcher_events.recv() => tray.fetch(&id),
+            Some(answer) = answered.recv() => tray.answered(answer).await,
             Some(message) = signals.recv() => {
                 let header = message.header();
                 let member = header.member().map(|m| m.to_string()).unwrap_or_default();
@@ -379,7 +429,8 @@ pub async fn run(out: Out, bus: Connection, mut commands: UnboundedReceiver<Comm
                             continue;
                         }
                         // An app went away: its items go with it
-                        let gone: Vec<String> = tray.order.iter().filter(|id| split(id).0 == name || tray.owners.get(*id).is_some_and(|(o, _)| *o == name)).cloned().collect();
+                        // (those that never got to answer too)
+                        let gone: Vec<String> = tray.asked.keys().filter(|id| split(id).0 == name || tray.owners.get(*id).is_some_and(|(o, _)| *o == name)).cloned().collect();
                         if !gone.is_empty() {
                             registered.lock().unwrap().retain(|id| !gone.contains(id));
                             for id in &gone {
@@ -396,8 +447,7 @@ pub async fn run(out: Out, bus: Connection, mut commands: UnboundedReceiver<Comm
                     }
                     (WATCHER, "StatusNotifierItemRegistered") if !own_watcher => {
                         if let Ok(id) = message.body().deserialize::<String>() {
-                            tray.fetch(&id).await;
-                            tray.publish();
+                            tray.fetch(&id);
                         }
                     }
                     (WATCHER, "StatusNotifierItemUnregistered") if !own_watcher => {
@@ -417,18 +467,17 @@ pub async fn run(out: Out, bus: Connection, mut commands: UnboundedReceiver<Comm
                     (MENU, "LayoutUpdated") => {
                         let open: Vec<String> = tray.open_menus.iter().filter(|id| tray.owners.get(*id).is_some_and(|(o, _)| *o == sender)).cloned().collect();
                         for id in open {
-                            tray.menu(&id).await;
+                            tray.menu(&id);
                         }
                     }
                     _ => {}
                 }
             }
-            Some(command) = commands.recv() => tray.command(command).await,
+            Some(command) = commands.recv() => tray.command(command),
             _ = settle, if !dirty.is_empty() => {
                 for id in std::mem::take(&mut dirty) {
-                    tray.fetch(&id).await;
+                    tray.fetch(&id);
                 }
-                tray.publish();
             }
         }
     }

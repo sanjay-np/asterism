@@ -121,7 +121,13 @@ impl App {
             let scale = surf.scale();
             let (w, h) = ((surf.w * scale).ceil() as u32, (surf.h * scale).ceil() as u32);
             let key = crate::world::key(w, h, scale, planet, &settings, &self.theme.palette);
-            if backdrop.shown == Some(key) || backdrop.painting == Some(key) {
+            if backdrop.shown == Some(key) {
+                // Back to what's on screen while another was being painted: that one isn't
+                // wanted any more when it comes
+                backdrop.painting = None;
+                continue;
+            }
+            if backdrop.painting == Some(key) {
                 continue;
             }
             backdrop.painting = Some(key);

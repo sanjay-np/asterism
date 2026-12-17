@@ -98,15 +98,25 @@ async fn pactl(args: &[&str]) {
     let _ = tokio::process::Command::new("pactl").args(args).stdin(std::process::Stdio::null()).status().await;
 }
 
-async fn command(command: Command, current: &Audio) {
+/// `aim` is the volume last asked for and not read back yet: steps come faster than the
+/// readings (a flick of the wheel, a key held), so each goes on from the one before it.
+async fn command(command: Command, current: &Audio, aim: &mut Option<f32>) {
     match command {
-        Command::SetVolume(v) => pactl(&["set-sink-volume", "@DEFAULT_SINK@", &format!("{}%", (v.clamp(0.0, 1.5) * 100.0).round())]).await,
+        Command::SetVolume(v) => {
+            *aim = Some(v.clamp(0.0, 1.5));
+            pactl(&["set-sink-volume", "@DEFAULT_SINK@", &format!("{}%", (v.clamp(0.0, 1.5) * 100.0).round())]).await
+        }
         Command::StepVolume(step) => {
-            let target = (current.volume + step).clamp(0.0, 1.5);
+            let target = (aim.unwrap_or(current.volume) + step).clamp(0.0, 1.5);
+            *aim = Some(target);
             pactl(&["set-sink-volume", "@DEFAULT_SINK@", &format!("{}%", (target * 100.0).round())]).await
         }
         Command::ToggleMute => pactl(&["set-sink-mute", "@DEFAULT_SINK@", "toggle"]).await,
-        Command::SetDefaultSink(name) => pactl(&["set-default-sink", &name]).await,
+        Command::SetDefaultSink(name) => {
+            // Another output, with a volume of its own
+            *aim = None;
+            pactl(&["set-default-sink", &name]).await
+        }
         Command::ToggleMicMute => pactl(&["set-source-mute", "@DEFAULT_SOURCE@", "toggle"]).await,
         Command::SetStreamVolume(index, v) => {
             pactl(&["set-sink-input-volume", &index.to_string(), &format!("{}%", (v.clamp(0.0, 1.5) * 100.0).round())]).await
@@ -131,6 +141,7 @@ pub async fn run(out: Out, mut commands: UnboundedReceiver<Command>) {
         };
         let mut lines = BufReader::new(child.stdout.take().expect("piped")).lines();
         let mut pending = false;
+        let mut aim = None;
         loop {
             let settle = tokio::time::sleep(Duration::from_millis(if pending { 40 } else { 3_600_000 }));
             tokio::select! {
@@ -143,10 +154,11 @@ pub async fn run(out: Out, mut commands: UnboundedReceiver<Command>) {
                     }
                     _ => break,
                 },
-                Some(c) = commands.recv() => command(c, &current).await,
+                Some(c) = commands.recv() => command(c, &current, &mut aim).await,
                 _ = settle, if pending => {
                     pending = false;
                     let now = read().await;
+                    aim = None;
                     if now != current {
                         current = now;
                         out.send(Update::Audio(current.clone()));

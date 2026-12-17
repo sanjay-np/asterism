@@ -766,6 +766,9 @@ pub enum Update {
     Photos(std::path::PathBuf, Vec<std::path::PathBuf>),
     /// The day panel's files, as read.
     Day(crate::day::Day),
+    /// The day as it was sent to be written (`Command::DaySave`), and what the files hold now, or
+    /// why they couldn't be written.
+    DaySaved(Box<crate::day::Day>, Result<crate::day::Day, String>),
     /// How many things are in the trash.
     Trash(usize),
     Apps(Vec<crate::launcher::Entry>),
@@ -827,6 +830,8 @@ impl Model {
             Update::Day(day) => self.day = day,
             Update::Trash(count) => self.trash = count,
             Update::Camera(apps) => self.camera = apps,
+            // The app puts what's read and written together with what was changed since
+            Update::DaySaved(..) => {}
             Update::FolderChosen(_) => {}
             Update::Apps(apps) => self.apps = apps,
         }
@@ -848,6 +853,8 @@ pub enum Command {
     /// A window: go to it, close it, or move it to a workspace (by id) without following it.
     FocusWindow(u64),
     CloseWindow(u64),
+    /// Look at the windows again (Hyprland, which says nothing when one is resized).
+    RefreshWindows,
     /// Stop a screencast, by its session (niri).
     StopCast(u64),
     /// Ask for a folder with the desktop's file dialog, starting in this one.
@@ -895,9 +902,10 @@ pub enum Command {
     SetVpn(String, bool),
     /// The text in a region of the screen, chosen now, onto the clipboard.
     ScreenText,
-    /// The day panel's files: read them from this folder, or write these into it.
+    /// The day panel's files: read them from this folder, or write into it what changed from the
+    /// first day (as last read or written) to the second. Done one after another, in order.
     DayLoad(std::path::PathBuf),
-    DaySave(std::path::PathBuf, crate::day::Day),
+    DaySave(std::path::PathBuf, Box<crate::day::Day>, Box<crate::day::Day>),
     /// The pet speaks: this sound, this take of it, this loud (0 to 1).
     PetSound(crate::pet::Voice, u32, f32),
     /// List a folder's pictures, for the photo frame.
@@ -917,6 +925,8 @@ pub enum Command {
     FetchLyrics { artist: String, title: String, album: String, seconds: u32 },
     /// Where the weather is wanted, and how; then fetch it again now.
     WeatherSettings(crate::config::WeatherSettings),
+    /// Look for phones through KDE Connect (`[phone] enabled`), or leave it alone.
+    WatchPhones(bool),
     WeatherRefresh,
     /// Which apps' notifications pop up, stay quiet, or are dropped (names in lower case).
     NotificationRules(std::collections::HashMap<String, crate::config::AppRule>),

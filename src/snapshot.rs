@@ -95,6 +95,7 @@ pub fn run(config_path: &Path, options: Options) -> anyhow::Result<()> {
         })
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     let _ = commands.send(crate::model::Command::WeatherSettings(config.weather.clone()));
+    let _ = commands.send(crate::model::Command::WatchPhones(config.phone.enabled));
     let mut model = Model::default();
     let until = Instant::now() + Duration::from_secs_f32(options.wait);
     let mut asked = false;
@@ -230,7 +231,7 @@ pub fn run(config_path: &Path, options: Options) -> anyhow::Result<()> {
     // The day panel's files; a made-up day when there's nothing in them yet
     if !model.day.loaded {
         model.day = crate::day::load(&crate::day::folder(&config.day.folder));
-        if model.day.tasks.is_empty() && model.day.notes.is_empty() {
+        if model.day.trouble.is_none() && model.day.tasks.is_empty() && model.day.notes.is_empty() {
             model.day = crate::day::sample();
         }
     }

@@ -355,6 +355,8 @@ const TILE_GAP: f32 = 10.0;
 
 /// The Pets page's place among them.
 pub const PETS_PAGE: usize = 5;
+/// The Weather page: the forecast, and what falls on the screen.
+pub const WEATHER_PAGE: usize = 9;
 const PAGE_ICONS: [&str; 11] = ["picker", "layout", "image", "apps", "dock", "paw", "nightlight", "power", "bell", "cloud-sun", "timer"];
 
 /// What a typed value says now, to start editing from.
@@ -408,6 +410,29 @@ fn resource(list: &[String], item: &str, label: &str, about: &str) -> Row {
         next.insert(at, item.to_string());
     }
     row(&["resources"], label, about, Control::SwitchTo(on, Value::List(next)))
+}
+
+/// Weather on the screen, on the Desktop page: what falls, then how, once something does.
+fn sky_rows(c: &Config) -> Vec<Row> {
+    let s = &c.sky;
+    let mut list = vec![
+        section("Weather on the screen", "Over the wallpaper, move the pointer through it, click to puff it about, drag and let go to throw a snowball; clicks on windows go through"),
+        row(&["sky", "kind"], "What falls", "Weather: whatever is falling where you are; nothing while it's dry", choice(&[("Off", "off"), ("Snow", "snow"), ("Rain", "rain"), ("Leaves", "leaves"), ("Petals", "petals"), ("Weather", "weather")], &s.kind)),
+    ];
+    if s.kind.eq_ignore_ascii_case("off") {
+        return list;
+    }
+    list.push(row(&["sky", "amount"], "Intensity", "From a few flakes to a blizzard: past 100 % it's a storm, gustier, and costs more to draw", Control::Stepper { value: s.amount as i64, min: 25, max: 300, step: 25, unit: "%" }));
+    list.push(row(&["sky", "over_windows"], "Over windows", "Off: only on the wallpaper, behind them", Control::Switch(s.over_windows)));
+    list.push(row(&["sky", "settle"], "It settles", "Along the foot of the screen, on the dock and on windows' tops (on niri, floating ones); move a window and it slides off", Control::Switch(s.settle)));
+    if s.settle {
+        list.push(row(&["sky", "melt"], "It melts away", "What lies thaws or withers slowly, so it never takes over the screen", Control::Switch(s.melt)));
+    }
+    list.push(row(&["sky", "opacity"], "How solid", "", Control::Stepper { value: s.opacity as i64, min: 10, max: 100, step: 10, unit: "%" }));
+    list.push(row(&["sky", "season"], "The season", "A fir with fireworks from December 1 to January 8, lanterns and ghosts at Halloween", choice(&[("By the date", "auto"), ("Off", "off"), ("New Year", "newyear"), ("Halloween", "halloween")], &s.season)));
+    list.push(row(&["sky", "fps"], "Smoothness", "Frames a second while things fall; fewer cost less", Control::Stepper { value: s.fps as i64, min: 10, max: 60, step: 10, unit: "fps" }));
+    list.push(row(&["sky", "battery"], "On battery", "Keeps falling there, at half the frames; off, it holds still", Control::Switch(s.battery)));
+    list
 }
 
 /// The dock's page: how it behaves and looks, then its apps (pinned ones to unpin, open ones
@@ -737,6 +762,7 @@ pub fn rows(page: usize, c: &Config, model: &Model, pick: &Pick) -> Vec<Row> {
             let mut list = vec![
                 section("Widgets", "On the wallpaper, under your windows"),
                 row(&[], "Arrange them", "Add, take off, move and resize them on the desktop itself (or right-click the desktop)", Control::Button("Arrange", Action::EditWidgets(Some(true)))),
+                row(&[], "Snow, rain, leaves", "Weather on the screen, falling and settling: on the Weather page", Control::Button("Choose", Action::OpenSettings(WEATHER_PAGE))),
             ];
             for kind in crate::widgets::KINDS {
                 let about = match kind {
@@ -824,8 +850,10 @@ pub fn rows(page: usize, c: &Config, model: &Model, pick: &Pick) -> Vec<Row> {
             }
             list
         }
-        9 => {
-            let mut list = vec![row(&["weather", "enabled"], "Weather", "From Open-Meteo: only the place is sent", Control::Switch(c.weather.enabled))];
+        WEATHER_PAGE => {
+            let mut list = sky_rows(c);
+            list.push(section("Forecast", "In the bar, its menu and the weather widget"));
+            list.push(row(&["weather", "enabled"], "Weather", "From Open-Meteo: only the place is sent", Control::Switch(c.weather.enabled)));
             if c.weather.enabled {
                 list.push(row(&["weather", "city"], "Place", "A city's name", Control::Text(c.weather.city.clone(), "Your time zone's city".into())));
                 list.push(row(&["weather", "units"], "Units", "", choice(&[("°C, km/h", "metric"), ("°F, mph", "imperial")], &c.weather.units)));

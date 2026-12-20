@@ -62,6 +62,7 @@ impl OutputHandler for App {
         self.edges.retain(|e| e.output != output);
         self.gammas.retain(|g| g.output != output);
         self.desks.retain(|d| d.output != output);
+        self.skies.retain(|s| s.output != output);
         // Gone with its screen; it comes back on another at the next tick
         if self.pets.iter().any(|p| p.output == output) {
             self.pets.retain(|p| p.output != output);
@@ -81,6 +82,7 @@ impl OutputHandler for App {
 impl LayerShellHandler for App {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
         self.pets.retain(|p| &p.layer != layer);
+        self.skies.retain(|s| &s.layer != layer);
         if self.peek.as_ref().is_some_and(|p| &p.layer == layer) {
             self.peek = None;
         }
@@ -120,6 +122,10 @@ impl LayerShellHandler for App {
         }
         if let Some(index) = self.pets.iter().position(|p| &p.layer == layer) {
             return self.pet_configured(index);
+        }
+        if let Some(index) = self.skies.iter().position(|s| &s.layer == layer) {
+            let (w, h) = configure.new_size;
+            return self.sky_configured(index, w, h);
         }
         if let Some(index) = self.veils.iter().position(|v| &v.layer == layer) {
             let (w, h) = configure.new_size;

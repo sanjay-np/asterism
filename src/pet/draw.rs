@@ -305,6 +305,8 @@ pub struct Extras<'a> {
     /// How far below its feet the floor is (for its shadow).
     pub ground: f32,
     pub look: P,
+    /// Snow lying on it, 0 to 1.
+    pub snow: f32,
 }
 
 fn darker(c: Rgba, by: f32) -> Rgba {
@@ -453,7 +455,7 @@ fn curled(p: &mut Vec<Prim>, fr: &Frame, rig: &Rig, coat: &Coat, species: Specie
     // The head resting on its front, eyes shut
     let h = (15.0, -10.0 * b.heft);
     let rest = Rig { head: h, tilt: 0.55, ears: 0.45, eyes: 0.0, mouth: 0.0, ..*rig };
-    head(p, fr, &rest, coat, species, clock, &Extras { heart: 0.0, alert: false, asleep: true, happy: false, bubble: None, ground: 0.0, look: (0.0, 0.0) });
+    head(p, fr, &rest, coat, species, clock, &Extras { heart: 0.0, alert: false, asleep: true, happy: false, bubble: None, ground: 0.0, look: (0.0, 0.0), snow: 0.0 });
     // The tail wrapped round the front, over the paws (a panda's is too short to)
     if b.tail == Tail::Stub {
         return;
@@ -741,6 +743,63 @@ pub fn bird(p: &mut Vec<Prim>, fr: &Frame, rig: &Rig, coat: &Coat, clock: f32, x
             let fx = body.0 - 6.5 + i as f32 * 2.2;
             p.push(fr.line(vec![(fx, body.1 + 0.5), (fx - 2.4, body.1 + 1.2)], 0.8, coat.dark.alpha(0.9)));
         }
+    }
+}
+
+/// Snow lying on the animal: little lumps along its back and a cap on its head, growing with
+/// `amount` (white, like the snow round it, whatever its coat).
+pub fn snow_on(p: &mut Vec<Prim>, fr: &Frame, rig: &Rig, species: Species, amount: f32) {
+    if amount < 0.05 {
+        return;
+    }
+    let k = amount.clamp(0.0, 1.0).sqrt();
+    let snow = Rgba::rgb(0xf4, 0xf7, 0xfc);
+    let shade = Rgba::rgb(0xcf, 0xd8, 0xe6);
+    // Where it lies: the body as circles along it; snow only on the top of each that shows
+    // (not inside another), so it lies along a back, on a sitting animal's shoulders, on a curl
+    let body: Vec<(P, f32)> = if species == Species::Bird {
+        vec![(rig.hip, 7.0), ((rig.hip.0 - 3.5, rig.hip.1 + 0.5), 6.5), (rig.head, 5.0)]
+    } else if rig.ball > 0.5 {
+        let heft = build(species).heft;
+        (0..9).map(|i| ((-18.0 + 4.5 * i as f32, -9.0 * heft), 10.5 * heft * (1.0 - ((-18.0 + 4.5 * i as f32) / 26.0).powi(2)).max(0.2).sqrt())).collect()
+    } else {
+        let heft = build(species).heft;
+        let sitting = rig.shoulder.1 < rig.hip.1 - 12.0;
+        let haunch = if sitting { 13.0 } else { 11.0 } * heft;
+        let mut circles: Vec<(P, f32)> = (0..9).map(|i| {
+            let t = i as f32 / 8.0;
+            (mix(rig.shoulder, rig.hip, t), num(10.0 * heft, 9.5 * heft, t))
+        }).collect();
+        circles.push((rig.hip, haunch * 0.95));
+        circles.push((rig.head, 8.6 * heft));
+        circles
+    };
+    let tops: Vec<(P, f32)> = body
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &(c, r))| {
+            let top = (c.0, c.1 - r * 0.94);
+            let hidden = body.iter().enumerate().any(|(j, &(o, ro))| j != i && (top.0 - o.0).hypot(top.1 - o.1) < ro * 0.9);
+            (!hidden).then_some((top, r))
+        })
+        .collect();
+    // A layer, not lumps: the shade under all of it, then the white over all of it, each bit a
+    // little different in size
+    let bits: Vec<(P, f32, f32)> = tops
+        .iter()
+        .enumerate()
+        .map(|(i, &(top, r))| {
+            let wobble = ((i as f32 * 2.37).sin() * 0.5 + 0.5) * 0.6 + 0.7;
+            let rx = ((r * 0.42).min(4.6) * wobble * k + 1.0).max(1.2);
+            let ry = 1.3 * k * wobble + 0.7;
+            ((top.0, top.1 - ry * 0.6), rx, ry)
+        })
+        .collect();
+    for &(c, rx, ry) in &bits {
+        p.push(fr.shape(ellipse((c.0, c.1 + 0.7), rx + 0.3, ry + 0.2, 0.0), shade));
+    }
+    for &(c, rx, ry) in &bits {
+        p.push(fr.shape(ellipse(c, rx, ry, 0.0), snow));
     }
 }
 

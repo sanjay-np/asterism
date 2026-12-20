@@ -349,6 +349,15 @@ to see-through, with an outline and frosted glass if you like.
   never edited.
 - **Night light:** warmer colours through the compositor's gamma control, from the control
   centre or on a schedule (sunset to sunrise, or set times).
+- **Weather on the screen:** snow, rain, autumn leaves or cherry petals falling over the
+  desktop (or only on the wallpaper), or whatever is falling outside. It piles up along the
+  foot of the screen, on the dock and on windows' tops, slides off a window you move, and
+  thaws away slowly. Over the wallpaper, the pointer pushes falling snow aside and sweeps
+  drifts, and snow settles on it while it rests; **click** to puff it about, **drag and let go**
+  to throw a snowball (or a handful of leaves). The intensity goes from a few flakes to a
+  blizzard (`asterism msg sky more` / `less`). From December 1 to January 8 a decorated fir
+  stands in the snow with fireworks far off; at Halloween, lanterns and ghosts. Settings →
+  Weather → Weather on the screen, or `asterism msg sky snow`.
 
 ## Pets
 
@@ -369,6 +378,9 @@ They nap when tired, ask to be fed, chase the pointer and pounce, sway to music,
 you're away, and keep each other company. **Click** one to stroke it, **drag** it to pick it up,
 and **right-click** it to feed it, play with a ball or yarn, give it a bed, or put it away. They
 speak now and then with synthesized voices (never in do not disturb or while locked).
+With weather on the screen they walk on the drift and leave tracks, get snowed on and shake
+it off, leap at falling leaves and flakes, and (cats, lions and birds) hunker down in the rain;
+a snowball makes them jump.
 
 Choose them in Settings → Pets, or with `[pet] pets = ["cat:ginger", "panda"]`.
 
@@ -514,6 +526,7 @@ seconds, with no restart; an option you leave out keeps its default.
 | `[lock]` · `[power]` | Idle time, lock before sleep, fingerprint; dim, screens off, sleep, the lid and the power button |
 | `[night_light]` | Schedule and warmth |
 | `[widgets]` · `[day]` · `[pet]` | Desktop widgets and their look; the to-do folder; the pets |
+| `[sky]` | What falls on the screen, its intensity, over or behind windows, settling and melting, the season |
 | `[dock]` | Pinned apps, edge, hiding, size and look |
 | `[blur]` | Frosted glass behind each kind of surface |
 
@@ -558,6 +571,7 @@ pinned = ["firefox", "kitty", "org.gnome.Nautilus"]   # desktop file ids, in ord
 | `wallpaper [open\|close]` · `wallpaper next\|previous\|random` · `wallpaper set PATH` | The picker · another picture · a given picture |
 | `widgets [edit\|done]` | Arrange the desktop's widgets, or finish |
 | `dock [show\|hide]` | Bring the dock out, put it away, or toggle it |
+| `sky [snow\|rain\|leaves\|petals\|weather\|off]` · `sky clear` · `sky more\|less` | What falls on the screen (bare: on and off) · sweep away what lies · heavier or lighter |
 | `bar arrange [on\|off]` · `bar show\|hide\|toggle` | Arrange mode for the bar · with `autohide`, bring it out or put it away |
 | `night-light [on\|off]` · `awake` | Night light · keep the screen awake |
 | `lock` · `power button` | Lock the screen · do what `[power] button` says |
@@ -615,6 +629,7 @@ Measured on a 1920×1200 laptop:
 | Memory | ~27 MB resident, ~19 MB of it the program and its fonts (shared) |
 | CPU at rest | ~0.3 % of one core |
 | Pets | about 0.5 % of a core for each one moving, much less sitting or asleep |
+| Snow on the screen | by what a frame costs: about 1.5 % of a core at 30 frames a second (3 % with the fir), rain and leaves about 5 %; nothing while hidden |
 | Video wallpaper | a 1080p video at 30 fps: about ⅓ of a core in `ffmpeg` at 75 % sharpness, ⅔ at 100 %; nothing while paused |
 
 ## Troubleshooting
@@ -652,6 +667,8 @@ Hyprland use layer rules. Solid widgets hide it: lower their background in Setti
 - On niri, workspaces beyond those in use all lead to niri's one empty workspace.
 - The privacy pill sees cameras opened by your own processes; on Hyprland it can't stop a share.
 - Pets see the pointer only over the shell's own surfaces. The dock lives on one screen.
+- Snow settles on floating windows only on niri, which doesn't say where tiled ones are
+  scrolled to; the pointer sweeps drifts only over the wallpaper and the bar.
 
 ## Contributing
 

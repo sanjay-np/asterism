@@ -235,7 +235,26 @@ impl App {
             .filter(|(i, p)| *i != index && &p.output == output)
             .map(|(_, p)| Friend { x: p.pet.x, act: p.pet.act, facing: p.pet.facing, species: p.pet.species })
             .collect();
-        World { size: (w, h), floor: self.pet_floor(h), perch: self.theme.on_top.then(|| self.theme.reserve()), pointer, idle: self.pet_idle, busy: self.model.machine.cpu, beat, bowl, ball, bed, friends }
+        // What falls on its screen, and the drift it stands on (sunk into it a little)
+        let me = &self.pets[index].pet;
+        let mut floor = self.pet_floor(h);
+        let mut weather = crate::pet::Weather::default();
+        if let Some(sky) = self.skies.iter().find(|s| &s.output == output) {
+            let base = floor;
+            floor -= sky.sky.ground_at(me.x) * 0.8;
+            if let Some((kind, strength)) = crate::sky::falling(&self.config.sky.kind, &self.model.weather) {
+                let hard = strength * self.config.sky.amount.clamp(10, 300) as f32 / 50.0;
+                match kind {
+                    crate::sky::Kind::Snow => weather.snow = hard,
+                    crate::sky::Kind::Rain => weather.rain = hard,
+                    _ => {}
+                }
+            }
+            if me.species != Species::Bird {
+                weather.prey = sky.sky.prey(me.x, base, 130.0);
+            }
+        }
+        World { size: (w, h), floor, perch: self.theme.on_top.then(|| self.theme.reserve()), pointer, idle: self.pet_idle, busy: self.model.machine.cpu, beat, bowl, ball, bed, friends, weather }
     }
 
     /// Every pet's moment: moved on, its props too, placed, drawn. Returns when to come back,
@@ -344,6 +363,21 @@ impl App {
                 // The bowl, empty, goes a moment later
                 if let Some(bowl) = self.props.iter_mut().find(|p| p.kind == PropKind::Bowl) {
                     bowl.until = Some(Instant::now() + Duration::from_secs(3));
+                }
+            }
+            Event::Shake { water, amount } => {
+                let (x, y, output) = (self.pets[index].pet.x, self.pets[index].pet.y, self.pets[index].output.clone());
+                let size = self.config.pet.size.clamp(70, 140) as f32 / 100.0 * self.pets[index].pet.species.scale();
+                if let Some(sky) = self.skies.iter_mut().find(|s| s.output == output) {
+                    sky.sky.spray(x, y - 20.0 * size, water, amount);
+                }
+            }
+            Event::Snap(x, y) => {
+                let output = self.pets[index].output.clone();
+                if let Some(sky) = self.skies.iter_mut().find(|s| s.output == output)
+                    && sky.sky.catch(x, y)
+                {
+                    self.pets[index].pet.caught();
                 }
             }
             Event::Bored => {

@@ -35,6 +35,7 @@ mod pet;
 mod power;
 mod privacy;
 mod reveal;
+mod sky;
 mod ui;
 mod wallpapers;
 mod weather;

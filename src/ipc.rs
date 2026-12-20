@@ -37,6 +37,9 @@ asterism msg COMMAND
     settings [open|close]          Toggle the settings app
     day [open|close]               Toggle the day panel (timers, to-do, notes)
     dock [show|hide]               Bring the dock up for a moment, or put it away
+    sky [KIND|off|clear]           What falls on the screen: snow, rain, leaves, petals or weather
+                                   (what's falling outside); clear sweeps it away; bare: on and off
+    sky more|less                  Heavier or lighter, from a sprinkle to a blizzard
     bar arrange [on|off]           Drag the bar's items about (Done or this again to finish)
     bar show|hide|toggle           With autohide: bring the bar out for a moment, or put it away
     overview [open|close]          Toggle the window overview
@@ -133,6 +136,8 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
         ["bar", "arrange", "on"] => Request::ArrangeBar(Some(true)),
         ["bar", "arrange", "off"] => Request::ArrangeBar(Some(false)),
         ["dock"] => Request::Dock(None),
+        ["sky"] => Request::Sky("toggle".into()),
+        ["sky", what @ ("snow" | "rain" | "leaves" | "petals" | "weather" | "off" | "clear" | "toggle" | "more" | "less")] => Request::Sky(what.to_string()),
         ["dock", "show"] => Request::Dock(Some(true)),
         ["dock", "hide"] => Request::Dock(Some(false)),
         ["settings"] => Request::Settings(None),
@@ -295,6 +300,11 @@ mod tests {
         assert_eq!(parse(&["bar", "show"]), Ok(Request::Bar(Some(true))));
         assert_eq!(parse(&["bar", "toggle"]), Ok(Request::Bar(None)));
         assert_eq!(parse(&["dock", "hide"]), Ok(Request::Dock(Some(false))));
+        assert_eq!(parse(&["sky"]), Ok(Request::Sky("toggle".into())));
+        assert_eq!(parse(&["sky", "leaves"]), Ok(Request::Sky("leaves".into())));
+        assert_eq!(parse(&["sky", "clear"]), Ok(Request::Sky("clear".into())));
+        assert_eq!(parse(&["sky", "more"]), Ok(Request::Sky("more".into())));
+        assert!(parse(&["sky", "hail"]).is_err());
         assert_eq!(parse(&["clipboard"]), Ok(Request::Clipboard(None)));
         assert_eq!(parse(&["shortcuts", "open"]), Ok(Request::Shortcuts(Some(true))));
         assert_eq!(parse(&["night-light", "off"]), Ok(Request::NightLight(Some(false))));

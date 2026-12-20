@@ -11,6 +11,9 @@ impl App {
                 if let Some(index) = self.bars.iter().position(|b| b.surf.is(&event.surface)) {
                     self.bar_pointer(Some(index), false);
                 }
+                if self.bars.iter().any(|b| b.surf.is(&event.surface)) || self.backdrops.iter().any(|b| b.surf.is(&event.surface)) || self.desks.iter().any(|d| d.has(&event.surface)) {
+                    self.sky_pointer_left();
+                }
             }
             _ => {}
         }
@@ -38,6 +41,8 @@ impl App {
             };
             if let Some((output, y)) = seen {
                 self.saw_pointer(&output, x, y);
+                self.sky_pointer(&output, x, y);
+                self.sky_over = true;
             }
         }
         if let Some(index) = self.desks.iter().position(|d| d.has(&event.surface)) {

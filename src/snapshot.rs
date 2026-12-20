@@ -62,6 +62,46 @@ fn kind(name: &str) -> Option<Kind> {
 }
 
 /// How light a picture (the screen's, at `scale`) is under the bar, as the shell measures it.
+/// What falls over the desktop, after a while: `--query KIND[,SEASON][@SECONDS]`, like
+/// "snow,newyear@600" (SEASON: auto, off, newyear, halloween, or midnight for the countdown).
+fn draw_sky(picture: &mut tiny_skia::Pixmap, query: &str, theme: &Theme, width: f32, scale: f32) {
+    let (what, seconds) = query.split_once('@').map_or((query, 300.0), |(a, b)| (a, b.parse().unwrap_or(300.0)));
+    let mut parts = what.split(',');
+    let kind = crate::sky::Kind::from_name(parts.next().filter(|k| !k.is_empty()).unwrap_or("snow"));
+    let season = parts.next().filter(|s| !s.is_empty()).unwrap_or("auto");
+    // "…,…,ball": a snowball (or a handful) thrown across, caught in flight
+    let ball = parts.next() == Some("ball");
+    let mut now = chrono::Local::now().naive_local();
+    if season == "midnight" {
+        now = chrono::NaiveDate::from_ymd_opt(chrono::Datelike::year(&now), 12, 31).and_then(|d| d.and_hms_opt(23, 59, 53)).unwrap_or(now);
+    }
+    let season = crate::sky::season::season(if season == "midnight" { "newyear" } else { season }, now);
+    let (w, h) = (width, width * 0.625);
+    let floor = if theme.on_top { h } else { h - theme.reserve() };
+    let (mut sky, mut world) = crate::sky::preview(kind, season, seconds, (w, h), floor, now);
+    world.now = now;
+    if ball {
+        sky.throw(w * 0.15, h * 0.75, (w * 0.5, -h * 0.55), kind);
+        for _ in 0..12 {
+            sky.step(1.0 / 30.0, &world);
+        }
+    }
+    let (pw, ph) = (picture.width() as i32, picture.height() as i32);
+    let mut px = vec![0u8; (pw * ph * 4) as usize];
+    let mut canvas = crate::sky::paint::Canvas::new(&mut px, pw, ph, scale);
+    canvas.opacity = 0.9;
+    sky.draw(&mut canvas, &world);
+    // BGRA to tiny-skia's RGBA, both premultiplied
+    for p in px.as_chunks_mut::<4>().0 {
+        p.swap(0, 2);
+    }
+    if let Some(size) = tiny_skia::IntSize::from_wh(pw as u32, ph as u32)
+        && let Some(layer) = tiny_skia::Pixmap::from_vec(px, size)
+    {
+        picture.draw_pixmap(0, 0, layer.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
+    }
+}
+
 fn ground_of(theme: &Theme, picture: &tiny_skia::Pixmap, scale: f32) -> crate::theme::Ground {
     let band = (theme.reserve() * scale).ceil() as u32;
     let h = picture.height();
@@ -293,7 +333,8 @@ pub fn run(config_path: &Path, options: Options) -> anyhow::Result<()> {
         std::process::exit(0);
     }
     let editing = options.panel.as_deref() == Some("widgets");
-    if options.panel.as_deref() == Some("wallpaper") || editing {
+    let falling = options.panel.as_deref() == Some("sky");
+    if options.panel.as_deref() == Some("wallpaper") || editing || falling {
         // A screen with the screen's proportions, 16:10
         let (w, h) = ((options.width * scale) as u32, (options.width * 0.625 * scale) as u32);
         let mut picture = crate::world::render(w, h, scale, crate::theme::planet(&config.planet), &config.wallpaper, &theme.palette).ok_or_else(|| anyhow::anyhow!("nothing drawn"))?;
@@ -417,6 +458,9 @@ pub fn run(config_path: &Path, options: Options) -> anyhow::Result<()> {
             let at = |v: f32| ((v - margin) * scale).round() as i32;
             let y = if theme.on_top { y } else { fh - y - built.h };
             picture.draw_pixmap(at(x), at(y), menu.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
+        }
+        if falling {
+            draw_sky(&mut picture, &options.query, &theme, options.width, scale);
         }
         picture.save_png(&options.path)?;
         println!("{}", options.path.display());

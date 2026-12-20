@@ -617,6 +617,13 @@ impl App {
                 let output = self.backdrops[index].output.clone();
                 self.open_desk_menu(output, (event.position.0 as f32, event.position.1 as f32), None);
             }
+            // The left button throws snow about (`app/sky.rs`): a click puffs, a drag throws
+            PointerEventKind::Press { button: BTN_LEFT, .. } | PointerEventKind::Release { button: BTN_LEFT, .. } => {
+                let output = self.backdrops[index].output.clone();
+                let press = matches!(event.kind, PointerEventKind::Press { .. });
+                self.sky_button(&output, event.position.0 as f32, event.position.1 as f32, press);
+            }
+            PointerEventKind::Motion { .. } => self.sky_drag(event.position.0 as f32, event.position.1 as f32),
             _ => {}
         }
     }

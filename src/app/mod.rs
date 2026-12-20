@@ -102,6 +102,7 @@ mod peek;
 mod pet;
 mod power;
 mod shell;
+mod sky;
 mod timer;
 mod wallpaper;
 mod wifi;
@@ -486,6 +487,20 @@ pub struct App {
     fading: Vec<fade::Fading>,
     /// Under a menu opened by a keybind: a click on it is a click beside the menu.
     catcher: Option<catcher::Catcher>,
+    /// What falls on each screen (`app/sky.rs`).
+    skies: Vec<sky::SkySurface>,
+    sky_timer: bool,
+    /// Held still: locked, or on battery when it mustn't run there.
+    sky_held: bool,
+    /// Where the pointer was last seen, for sweeping drifts.
+    sky_seen: Option<(wl_output::WlOutput, (f32, f32), Instant)>,
+    /// The kind before it was turned off (`msg sky` turns it back on).
+    sky_last: Option<String>,
+    /// The pointer is over the shell's own surfaces now (the wallpaper, a widget, the bar), so
+    /// resting still, snow can settle on it.
+    sky_over: bool,
+    /// A left press on the wallpaper: where, and the pointer's way since (to throw from).
+    sky_press: Option<sky::Press>,
     pet_timer: bool,
     pet_idle: bool,
     pet_idle_watch: Option<smithay_client_toolkit::reexports::protocols::ext::idle_notify::v1::client::ext_idle_notification_v1::ExtIdleNotificationV1>,
@@ -624,6 +639,9 @@ impl App {
         }
         if let Some(pet) = self.pets.iter_mut().find(|p| p.surf.is(wl)) {
             return Some(&mut pet.surf);
+        }
+        if let Some(sky) = self.skies.iter_mut().find(|s| s.surf.is(wl)) {
+            return Some(&mut sky.surf);
         }
         if let Some(prop) = self.props.iter_mut().find(|p| p.surf.is(wl)) {
             return Some(&mut prop.surf);
@@ -866,6 +884,7 @@ impl App {
         }
         self.watch_clipboard();
         self.watch_spectrum();
+        self.sync_sky();
         // The pet, when it's wanted and not up yet (or its idle watch couldn't be made before
         // the seat was known)
         if self.config.dock.enabled && self.panel_index(PanelKind::Dock).is_none() {
@@ -943,6 +962,7 @@ impl App {
         self.sync_backdrops();
         self.sync_desks();
         self.sync_edges();
+        self.sync_sky();
         for bar in &self.bars {
             self.place_layer(&bar.layer);
             self.set_input_region(bar);
@@ -1459,6 +1479,13 @@ pub fn run(config_path: PathBuf) -> anyhow::Result<()> {
         battery_watch: Default::default(),
         fading: Vec::new(),
         catcher: None,
+        skies: Vec::new(),
+        sky_timer: false,
+        sky_held: false,
+        sky_seen: None,
+        sky_last: None,
+        sky_over: false,
+        sky_press: None,
         pet_timer: false,
         pet_idle: false,
         pet_idle_watch: None,

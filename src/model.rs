@@ -602,6 +602,9 @@ pub enum Request {
     Day(Option<bool>),
     /// The dock up (Some(true)), down, or the other way round.
     Dock(Option<bool>),
+    /// What falls on the screen: a kind (snow, rain, leaves, petals, weather), off, toggle
+    /// (between off and the last kind), or clear (what lies is swept away).
+    Sky(String),
     /// Arrange mode on the bar: on, off, or the other way.
     ArrangeBar(Option<bool>),
     /// With `autohide`, the bar out for a moment (Some(true)), in, or the other way round.

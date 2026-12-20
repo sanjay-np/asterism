@@ -383,6 +383,38 @@ impl Default for PrivacySettings {
     }
 }
 
+/// Weather on the screen (`crate::sky`): snow, rain, leaves or petals falling over the desktop
+/// and settling on it, and the season's scenes.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SkySettings {
+    /// off, snow, rain, leaves, petals, or weather (whatever falls outside, from `[weather]`).
+    pub kind: String,
+    /// How much falls, in percent (10 to 100).
+    pub amount: u32,
+    /// Over the windows (clicks still go through); off, only on the wallpaper behind them.
+    pub over_windows: bool,
+    /// It piles up along the foot of the screen, on the dock and on windows' tops.
+    pub settle: bool,
+    /// What lies thaws (or withers) slowly, so it never takes over the screen.
+    pub melt: bool,
+    /// How solid it looks, in percent.
+    pub opacity: u32,
+    /// Frames a second while things fall (10 to 60).
+    pub fps: u32,
+    /// Keeps falling on battery, at half the frames; off, it holds still there.
+    pub battery: bool,
+    /// auto (a fir with fireworks from December 1 to January 8, lanterns and ghosts at Halloween),
+    /// off, newyear or halloween.
+    pub season: String,
+}
+
+impl Default for SkySettings {
+    fn default() -> Self {
+        Self { kind: "off".into(), amount: 50, over_windows: true, settle: true, melt: true, opacity: 90, fps: 30, battery: true, season: "auto".into() }
+    }
+}
+
 /// A phone paired through KDE Connect, in the bar's status while it's in reach.
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(default)]
@@ -725,6 +757,7 @@ pub struct Config {
     pub phone: PhoneSettings,
     pub dock: DockSettings,
     pub blur: BlurSettings,
+    pub sky: SkySettings,
 }
 
 impl Default for Config {
@@ -776,6 +809,7 @@ impl Default for Config {
             phone: PhoneSettings::default(),
             dock: DockSettings::default(),
             blur: BlurSettings::default(),
+            sky: SkySettings::default(),
         }
     }
 }

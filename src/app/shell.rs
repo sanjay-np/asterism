@@ -1190,6 +1190,7 @@ impl App {
             Request::Control(open) => self.toggle_control(open),
             Request::Day(open) => self.toggle_day(open),
             Request::Dock(show) => self.toggle_dock(show),
+            Request::Sky(what) => self.sky_request(&what),
             Request::Bar(show) => self.toggle_bar(show),
             Request::ArrangeBar(on) => self.arrange_bar_mode(on),
             Request::Menu(name) => self.menu_from_keys(&name),
@@ -1664,11 +1665,17 @@ pub fn preview(what: &str, query: &str, theme: &Theme, painter: &mut Painter, mo
         }
         "pet" => {
             // Every pose in a row, on the wallpaper's colours
-            // "cat" or "cat:ginger"; drawn in a grid, a few to a row
+            // "cat" or "cat:ginger"; drawn in a grid, a few to a row; "…@snow": snowed on
+            let (query, snowed) = query.split_once('@').map_or((query, false), |(q, w)| (q, w == "snow"));
             let (animal, coat) = query.split_once(':').unwrap_or((query, ""));
             let species = crate::pet::Species::from_name(animal).unwrap_or(crate::pet::Species::Cat);
             let coat = crate::pet::draw::coat(species, coat, theme);
-            let poses = crate::pet::Pet::poses(species);
+            let mut poses = crate::pet::Pet::poses(species);
+            if snowed {
+                for pet in &mut poses {
+                    pet.snowy = 0.85;
+                }
+            }
             let (cell_w, cell_h, across) = (130.0, 110.0, 4);
             let mut pieces = Vec::new();
             for (i, pet) in poses.iter().enumerate() {

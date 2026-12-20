@@ -1,7 +1,7 @@
 use super::*;
 
 fn world() -> World {
-    World { size: (1920.0, 1200.0), floor: 1200.0, perch: Some(36.0), pointer: None, idle: false, busy: 0.1, beat: None, bowl: None, ball: None, bed: None, friends: Vec::new() }
+    World { size: (1920.0, 1200.0), floor: 1200.0, perch: Some(36.0), pointer: None, idle: false, busy: 0.1, beat: None, bowl: None, ball: None, bed: None, friends: Vec::new(), weather: Weather::default() }
 }
 
 #[test]
@@ -324,4 +324,105 @@ fn draws_every_pose_in_every_coat() {
     assert_eq!(Species::from_name("Panda"), Some(Species::Panda));
     assert_eq!(Species::Bird.next(), Species::Panda);
     assert_eq!(Species::Lion.next(), Species::Cat);
+}
+
+#[test]
+fn snow_builds_up_on_a_still_pet_and_it_shakes_it_off() {
+    let w = World { weather: Weather { snow: 1.0, ..Weather::default() }, ..world() };
+    let mut pet = Pet::new(Species::Cat, 500.0, w.floor, Chance::new(31));
+    pet.act = Act::Loaf;
+    pet.left = 1000.0;
+    let mut most = 0.0f32;
+    let mut shook = None;
+    for _ in 0..(90.0 / 0.05) as usize {
+        let events = pet.step(0.05, &w);
+        most = most.max(pet.snowy);
+        if let Some(Event::Shake { water, amount }) = events.into_iter().find(|e| matches!(e, Event::Shake { .. })) {
+            shook = Some((water, amount));
+            break;
+        }
+    }
+    let (water, amount) = shook.expect("it shook the snow off");
+    assert!(!water && amount > 0.7 && most > 0.7, "{amount} {most}");
+    assert_eq!(pet.snowy, 0.0);
+    // And the snow on it is drawn
+    let theme = Theme::new(&crate::config::Config::default());
+    let coat = draw::coat(Species::Cat, "", &theme);
+    pet.snowy = 0.8;
+    let snowy = pet.draw(&theme, &coat, 1.0, w.floor).prims.len();
+    pet.snowy = 0.0;
+    assert!(snowy > pet.draw(&theme, &coat, 1.0, w.floor).prims.len());
+}
+
+#[test]
+fn leaps_at_a_leaf_coming_down_and_snaps_at_it() {
+    let w = World { weather: Weather { prey: Some((560.0, 1160.0)), ..Weather::default() }, ..world() };
+    let mut pet = Pet::new(Species::Cat, 500.0, w.floor, Chance::new(32));
+    pet.act = Act::Sit;
+    pet.left = 1000.0;
+    pet.energy = 0.9;
+    let mut snaps = Vec::new();
+    let mut acts = Vec::new();
+    for _ in 0..3000 {
+        acts.push(pet.act);
+        for e in pet.step(0.033, &w) {
+            if let Event::Snap(x, y) = e {
+                snaps.push((x, y));
+            }
+        }
+        if !snaps.is_empty() && pet.act != Act::Pounce {
+            break;
+        }
+    }
+    assert!(acts.contains(&Act::Crouch) && acts.contains(&Act::Pounce), "{acts:?}");
+    // Up toward it, and forward
+    assert!(snaps.iter().any(|&(x, y)| x > 520.0 && y < w.floor - 40.0), "{snaps:?}");
+}
+
+#[test]
+fn a_snowball_makes_it_jump_and_shake() {
+    let w = world();
+    let mut pet = Pet::new(Species::Fox, 500.0, w.floor, Chance::new(33));
+    pet.act = Act::Sit;
+    pet.left = 1000.0;
+    pet.hit();
+    assert_eq!(pet.act, Act::Fall);
+    assert!(pet.snowy > 0.4);
+    let events = run(&mut pet, &w, 3.0);
+    // (It complained at once: the words are out with the next moment's events)
+    assert!(events.iter().any(|e| matches!(e, Event::Say(..))), "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, Event::Shake { water: false, .. })), "{events:?}");
+    assert_eq!(pet.y, w.floor);
+}
+
+#[test]
+fn cats_hunker_down_in_the_rain_and_tigers_go_on() {
+    let w = World { weather: Weather { rain: 1.0, ..Weather::default() }, ..world() };
+    let loafing = |species: Species| {
+        let mut pet = Pet::new(species, 900.0, w.floor, Chance::new(34));
+        let mut seconds = 0;
+        for _ in 0..240 {
+            pet.step(0.5, &w);
+            if pet.act == Act::Loaf {
+                seconds += 1;
+            }
+        }
+        seconds
+    };
+    let (cat, tiger) = (loafing(Species::Cat), loafing(Species::Tiger));
+    assert!(cat > tiger * 2 && cat > 100, "cat {cat}, tiger {tiger}");
+    // Its ears down out there, and it shakes the water off now and then
+    let mut pet = Pet::new(Species::Cat, 900.0, w.floor, Chance::new(35));
+    let events = run(&mut pet, &w, 70.0);
+    assert!(pet.rig.ears < 0.5 || pet.alert > 0.0, "ears {}", pet.rig.ears);
+    assert!(events.iter().any(|e| matches!(e, Event::Shake { water: true, .. })), "{events:?}");
+}
+
+#[test]
+fn it_stands_on_the_drift() {
+    // (The app lowers its floor by the snow under it; the pet keeps to whatever floor it's given)
+    let w = World { floor: 1170.0, ..world() };
+    let mut pet = Pet::new(Species::Cat, 500.0, 1200.0, Chance::new(36));
+    run(&mut pet, &w, 2.0);
+    assert!(pet.y <= 1170.0);
 }

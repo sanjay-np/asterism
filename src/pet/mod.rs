@@ -169,6 +169,8 @@ enum Gesture {
     TailFlick,
     Shift,
     Tilt,
+    /// A shake from nose to tail: snow or rain thrown off.
+    Shake,
 }
 
 /// A gesture under way: how far in, how long it takes, which way (for a tilt or a shift).
@@ -186,6 +188,7 @@ impl Doing {
         let u = (self.at / self.length).clamp(0.0, 1.0);
         let (rise, fall) = match self.what {
             Gesture::EarFlick | Gesture::TailFlick => (0.2, 0.6),
+            Gesture::Shake => (0.12, 0.3),
             _ => (0.3, 0.35),
         };
         let smooth = |k: f32| k * k * (3.0 - 2.0 * k);
@@ -224,6 +227,18 @@ impl Doing {
                 r.head.0 += 1.0 * s * k * self.side;
             }
             Gesture::Tilt => r.tilt += 0.32 * k * self.side,
+            Gesture::Shake => {
+                // Fast, the head first and the rest after it, the ears flapping
+                let a = (self.at * 42.0).sin();
+                let b = (self.at * 42.0 - 1.1).sin();
+                r.head.0 += 1.6 * s * k * a;
+                r.tilt += 0.45 * k * a;
+                r.shoulder.0 += 1.8 * s * k * b;
+                r.hip.0 -= 1.4 * s * k * b;
+                r.shoulder.1 -= 1.0 * s * k;
+                r.ears = (r.ears - 0.5 * k * (0.5 + 0.5 * a)).max(0.0);
+                r.curl += 0.4 * k * b;
+            }
         }
     }
 }
@@ -239,6 +254,20 @@ pub enum Event {
     Ate,
     /// It's had enough of the ball.
     Bored,
+    /// It shook itself off here: snow (or water, `water`), this much of it (0 to 1).
+    Shake { water: bool, amount: f32 },
+    /// A snap at what falls, here: caught, if anything's there (`Pet::caught`).
+    Snap(f32, f32),
+}
+
+/// The weather round a pet, when it falls on its screen.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Weather {
+    /// How hard it snows, and rains (0 none, 1 the usual, more in a storm).
+    pub snow: f32,
+    pub rain: f32,
+    /// Something coming down low enough to leap at (a leaf, a petal, a big flake).
+    pub prey: Option<(f32, f32)>,
 }
 
 /// What the pet knows of the screen and of you, each moment.
@@ -265,6 +294,8 @@ pub struct World {
     pub bed: Option<f32>,
     /// The other pets on the screen.
     pub friends: Vec<Friend>,
+    /// What's falling round it.
+    pub weather: Weather,
 }
 
 /// Another pet, as this one sees it.
@@ -343,6 +374,18 @@ pub struct Pet {
     look: (f32, f32),
     events: Vec<Event>,
     chance: Chance,
+    /// Snow lying on it (0 to 1), and how wet it is: both shaken off.
+    pub snowy: f32,
+    wet: f32,
+    /// It was raining last moment (a start of rain is complained of).
+    was_raining: bool,
+    /// What it's leaping at, and whether it's still snapping at it.
+    prey: Option<(f32, f32)>,
+    snapping: bool,
+    /// The leap under way was at something falling.
+    hunting: bool,
+    /// A snowball landed on it: it shakes once it's down.
+    shake_after: bool,
 }
 
 /// What it says, by animal and mood.
@@ -420,6 +463,13 @@ impl Pet {
             look: (0.0, 0.0),
             events: Vec::new(),
             chance,
+            snowy: 0.0,
+            wet: 0.0,
+            was_raining: false,
+            prey: None,
+            snapping: false,
+            hunting: false,
+            shake_after: false,
         }
     }
 
@@ -494,6 +544,71 @@ impl Pet {
         }
     }
 
+    /// How fast it's going along the floor (signed): for its tracks in the snow.
+    pub fn motion(&self) -> f32 {
+        match self.act {
+            Act::Walk | Act::Run => self.speed * self.facing,
+            Act::Pounce => self.vx,
+            _ => 0.0,
+        }
+    }
+
+    /// A snowball got it: a start, a jump, a complaint, more snow on it (shaken off once down).
+    pub fn hit(&mut self) {
+        if self.act == Act::Held {
+            return;
+        }
+        self.snowy = (self.snowy + 0.45).min(1.0);
+        self.alert = 1.6;
+        self.calm = 3.0;
+        self.purr = 0.0;
+        self.waking = false;
+        self.prey = None;
+        self.snapping = false;
+        if self.species.grounded() {
+            self.act = Act::Fall;
+            self.vy = -260.0;
+            self.dropped_from = 0.0;
+            self.shake_after = true;
+        } else {
+            self.act = Act::Fly;
+            self.left = 0.0;
+            self.target = (self.x - self.facing * 160.0, self.y - 140.0);
+        }
+        self.hush = 0.0;
+        self.say(Mood::Complain);
+    }
+
+    /// Its snap at something falling caught it.
+    pub fn caught(&mut self) {
+        self.snapping = false;
+        self.lonely = (self.lonely - 0.04).max(0.0);
+        if self.chance.unit() < 0.35 {
+            self.say(Mood::Hello);
+        }
+    }
+
+    /// Cats, lions and birds would rather not be out in the rain.
+    fn dislikes_rain(&self) -> bool {
+        matches!(self.species, Species::Cat | Species::Lion | Species::Bird)
+    }
+
+    /// A shake from nose to tail, throwing off its snow (or the rain).
+    fn shake(&mut self, water: bool) {
+        let amount = if water { self.wet } else { self.snowy };
+        self.events.push(Event::Shake { water, amount });
+        if water {
+            self.wet = 0.0;
+        } else {
+            self.snowy = 0.0;
+        }
+        if matches!(self.act, Act::Lie | Act::Loaf | Act::Sleep | Act::Groom) {
+            self.act = Act::Stand;
+        }
+        self.left = self.left.max(1.4);
+        self.doing = Some(Doing { what: Gesture::Shake, at: 0.0, length: 0.8 + 0.2 * self.chance.unit(), side: 1.0 });
+    }
+
     /// Picked up at (x, y) on the output.
     pub fn grab(&mut self, x: f32, y: f32) {
         self.grip = (self.x - x, self.y - y);
@@ -535,7 +650,8 @@ impl Pet {
         // small gesture or the last of a settling, in between
         let still = matches!(self.act, Act::Sit | Act::Loaf | Act::Lie | Act::Groom | Act::Stand | Act::Eat | Act::Peck | Act::Sleep);
         let quiet = self.heart <= 0.0 && self.purr <= 0.0;
-        let ms = if !still || self.changing || self.turn.abs() < 0.999 || !quiet {
+        let shaking = self.doing.is_some_and(|d| d.what == Gesture::Shake);
+        let ms = if !still || self.changing || self.turn.abs() < 0.999 || !quiet || shaking {
             33
         } else if self.doing.is_some() {
             50
@@ -582,6 +698,7 @@ impl Pet {
         self.blinking = (self.blinking - dt).max(0.0);
 
         self.live(dt, world);
+        self.weather(dt, world);
         self.move_on(dt, world);
         // (While you're away, `live` settles it down instead)
         if self.left <= 0.0 && !world.idle && !matches!(self.act, Act::Pounce | Act::Held | Act::Fall) {
@@ -638,6 +755,9 @@ impl Pet {
         self.turn += (self.facing - self.turn).clamp(-full, full);
         if self.alert > 0.0 {
             target.ears = 1.0;
+        } else if world.weather.rain > 0.0 && self.dislikes_rain() {
+            // Out in the rain it would rather not be in: ears down
+            target.ears = target.ears.min(0.25);
         }
         if self.purr > 0.0 {
             target.eyes = 0.15;
@@ -690,12 +810,15 @@ impl Pet {
             bubble: self.bubble.as_ref().map(|(text, left)| (text.as_str(), (*left / 0.4).min(1.0))),
             ground: ((floor - self.y) / size).max(0.0),
             look: self.look,
+            // In twentieths: it builds up in steps, not a new picture every frame
+            snow: (self.snowy * 20.0).round() / 20.0,
         };
         let mut prims: Vec<Prim> = Vec::new();
         match self.species {
             Species::Bird => draw::bird(&mut prims, &fr, &self.rig, coat, self.frame_clock, &extras),
             _ => draw::quadruped(&mut prims, &fr, &self.rig, coat, self.species, self.frame_clock, &extras),
         }
+        draw::snow_on(&mut prims, &fr, &self.rig, self.species, extras.snow);
         let top = (FEET.0 + self.rig.head.0 * f * fr.s, FEET.1 + (self.rig.head.1 - 10.0) * fr.s);
         draw::extras(&mut prims, t, top, (W, H), &extras, self.frame_clock);
         piece.prims = prims;

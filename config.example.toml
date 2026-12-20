@@ -186,6 +186,30 @@ bed = -1                  # their bed's place, in thousandths of the screen's wi
 # Older configs name two pets instead: animal = "cat", coat = "", friend = "fox", friend_coat = "".
 # They're read only while there's no `pets` line.
 
+[sky]
+# Weather on the screen: things falling over the desktop, each at its own pace and depth, swayed
+# by a breeze, that settle along the foot of the screen, on the dock and on windows' tops (on
+# niri the floating ones: it doesn't say where tiled windows are scrolled to). Move or close a
+# window and its snow slides off in lumps. Where the shell sees the pointer (over the wallpaper,
+# widgets and the bar) it pushes what falls aside and sweeps drifts; resting still, snow settles
+# on it. A click on the wallpaper puffs it about; a drag there, let go, throws a snowball (a
+# handful of leaves or petals). Pets walk on the drift, leave tracks, get snowed on and shake it
+# off, leap at what falls, and mind the rain. Clicks on windows always go through; it holds
+# still while locked.
+kind = "off"              # off, snow, rain, leaves, petals, or weather (snow or rain when it's falling
+                          # where [weather] is, with its wind; nothing while it's dry)
+amount = 50               # intensity, 10 to 300: past 100 a storm, gustier (and dearer to draw);
+                          # `asterism msg sky more` / `less` steps it
+over_windows = true       # false: only on the wallpaper, behind the windows
+settle = true             # it piles up (rain splashes instead)
+melt = true               # what lies thaws or withers slowly, so it never takes over the screen
+opacity = 90              # percent
+fps = 30                  # frames a second while things fall, 10 to 60
+battery = true            # keep falling on battery, at half the frames; false holds it still there
+season = "auto"           # auto: a decorated fir with fireworks from December 1 to January 8 (and a
+                          # countdown in its lights at midnight), lanterns and ghosts from October 30
+                          # to dawn on November 1; off, newyear or halloween any day
+
 [lock]
 idle = 10                 # minutes without input before the screen locks, plugged in; 0 never
 idle_battery = 5          # the same on battery

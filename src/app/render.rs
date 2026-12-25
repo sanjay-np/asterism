@@ -22,10 +22,11 @@ pub fn render_bar(surf: &mut Surf, painter: &mut Painter, t: &Theme, model: &Mod
     // moon in the middle of a night sky): each item takes the ink that reads on what's under it
     let offset = ((output_width - surf.w) / 2.0).max(0.0);
     let across = output_width.max(1.0);
-    let on_light = |x: f32, w: f32| t.light_ink.is_some() && ground.is_some_and(|g| g.light((x + offset) / across, (x + w + offset) / across));
-    let mut light: Vec<bool> = pieces.iter().map(|p| on_light(p.x, p.w)).collect();
+    // (`swapped`: the ground doesn't suit the scheme, so the other scheme's ink)
+    let swapped = |x: f32, w: f32| t.style == BarStyle::Transparent && ground.is_some_and(|g| g.light((x + offset) / across, (x + w + offset) / across) != t.light);
+    let mut light: Vec<bool> = pieces.iter().map(|p| swapped(p.x, p.w)).collect();
     if light.contains(&true) {
-        let Layout { pieces: lit, .. } = build(t.ink(true), &mut painter.text, &mut surf.anim);
+        let Layout { pieces: lit, .. } = build(t.other(), &mut painter.text, &mut surf.anim);
         if lit.len() == pieces.len() && lit.iter().zip(&pieces).all(|(a, b)| a.key == b.key) {
             for (i, piece) in lit.into_iter().enumerate() {
                 if light[i] {
@@ -104,8 +105,8 @@ pub fn render_bar(surf: &mut Surf, painter: &mut Painter, t: &Theme, model: &Mod
         piece.x = (cx - w / 2.0).clamp(t.frame + 4.0, (surf.w - w - t.frame - 4.0).max(4.0)).round();
         piece.y = if t.on_top { t.line() + t.bar_height + 4.0 } else { t.line() - h - 4.0 };
         // The pill is in the ink of the ground it's over, like the bar's items
-        let lit = on_light(piece.x, w);
-        let ink = t.ink(lit);
+        let lit = swapped(piece.x, w);
+        let ink = if lit { t.other() } else { t };
         piece.prims.push(Prim::Rect { x: 0.0, y: 0.0, w, h, radius: h / 2.0, color: ink.container_highest });
         if let Some(image) = icon {
             piece.prims.push(Prim::Image { x: 10.0, y: (h - 16.0) / 2.0, w: 16.0, h: 16.0, image, tint: None, radius: 0.0 });
@@ -230,7 +231,7 @@ pub fn render_bar(surf: &mut Surf, painter: &mut Painter, t: &Theme, model: &Mod
         if !overlaps(entry.bounds, region) {
             continue;
         }
-        let ink = t.ink(inks.get(i).copied().unwrap_or(false));
+        let ink = if inks.get(i).copied().unwrap_or(false) { t.other() } else { t };
         if let Some((_, _, amount)) = stars.iter().find(|s| s.0 as usize == i) {
             let prim = underline(ink, piece, *amount, lift_y);
             painter.draw(&mut patch, ink, &[prim], -origin.0 / scale, -origin.1 / scale, scale);

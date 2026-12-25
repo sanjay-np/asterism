@@ -27,6 +27,8 @@ pub(super) struct Backdrop {
     pub live: Option<crate::live::Player>,
     /// How light the picture is under the bar, along it, for a bare bar's ink.
     pub under_bar: Option<crate::theme::Ground>,
+    /// How light it is all over, for the widgets standing on it.
+    pub lightness: Option<crate::theme::Lightness>,
     /// A window in front covers it (`App::live_covered`), as last seen: for the log.
     pub covered: bool,
 }
@@ -66,6 +68,7 @@ pub(super) struct Painted {
     key: u64,
     picture: Pixmap,
     under_bar: crate::theme::Ground,
+    lightness: crate::theme::Lightness,
     job: Job,
     before: Option<(Pixmap, crate::transition::Kind, Vec<u8>)>,
 }
@@ -85,7 +88,7 @@ impl App {
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         layer.set_size(0, 0);
         layer.commit();
-        self.backdrops.push(Backdrop { surf, layer, output, shown: None, painting: None, job: None, change: None, release: None, live: None, under_bar: None, covered: false });
+        self.backdrops.push(Backdrop { surf, layer, output, shown: None, painting: None, job: None, change: None, release: None, live: None, under_bar: None, lightness: None, covered: false });
     }
 
     /// Wallpapers follow the config: on, off, or painted again with new settings.
@@ -154,8 +157,9 @@ impl App {
                 });
                 let Some(picture) = picture else { return };
                 let under_bar = crate::theme::Ground::measure(&picture, rows);
+                let lightness = crate::theme::Lightness::measure(&picture);
                 log::debug!("wallpaper {w}×{h} painted in {:?}, {:.2} light under the bar", started.elapsed(), under_bar.between(0.0, 1.0));
-                let _ = sender.send(Painted { id, key, picture, under_bar, job, before });
+                let _ = sender.send(Painted { id, key, picture, under_bar, lightness, job, before });
             });
         }
     }
@@ -163,7 +167,7 @@ impl App {
     /// A wallpaper came back from its painter: on screen with it, if it's still the one wanted
     /// (by way of its animation, when it has one).
     pub(super) fn painted(&mut self, painted: Painted) {
-        let Painted { id, key, picture, under_bar, job, before } = painted;
+        let Painted { id, key, picture, under_bar, lightness, job, before } = painted;
         let Some(index) = self.backdrops.iter().position(|b| b.surf.id == id) else { return };
         let backdrop = &mut self.backdrops[index];
         if backdrop.painting != Some(key) {
@@ -182,6 +186,9 @@ impl App {
         // A bare bar on this screen takes its ink from the new ground
         let was = backdrop.under_bar.replace(under_bar);
         let ink_turned = (was != backdrop.under_bar).then(|| backdrop.output.clone());
+        // And the widgets standing on it
+        let was = backdrop.lightness.replace(lightness);
+        let ground_turned = (was != backdrop.lightness).then(|| backdrop.output.clone());
         // A moving wallpaper stops here; the change starts from the frame it was showing, not
         // its first
         let mut before = before;
@@ -208,6 +215,11 @@ impl App {
             for bar in self.bars.iter_mut().filter(|b| b.output == output) {
                 bar.surf.dirty = true;
                 bar.surf.last = None;
+            }
+        }
+        if let Some(output) = ground_turned {
+            for desk in self.desks.iter_mut().filter(|d| d.output == output) {
+                desk.repaint();
             }
         }
     }

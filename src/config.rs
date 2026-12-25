@@ -686,6 +686,13 @@ pub struct Colors {
     pub bar_icons: String,
     /// The desktop's widgets: tinted takes the wallpaper's colour, plain doesn't.
     pub widgets: String,
+    /// The scheme: "dark" (empty too), "light", or "auto" (light from `light_from` to
+    /// `dark_from`).
+    pub mode: String,
+    /// When "auto" turns light and dark: "HH:MM", or "sunrise" / "sunset" from the weather's
+    /// place (empty: those two).
+    pub light_from: String,
+    pub dark_from: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -758,6 +765,8 @@ pub struct Config {
     pub dock: DockSettings,
     pub blur: BlurSettings,
     pub sky: SkySettings,
+    /// Your own bar items, by name: put `custom/NAME` in `[layout]` to show one.
+    pub modules: std::collections::BTreeMap<String, crate::scripts::ScriptModule>,
 }
 
 impl Default for Config {
@@ -810,6 +819,7 @@ impl Default for Config {
             dock: DockSettings::default(),
             blur: BlurSettings::default(),
             sky: SkySettings::default(),
+            modules: Default::default(),
         }
     }
 }

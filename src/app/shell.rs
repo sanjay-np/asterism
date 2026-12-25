@@ -562,6 +562,7 @@ impl App {
             (_, true) => self.close_panel(PanelKind::Launcher),
             (_, false) => {
                 self.close_menu();
+                self.launcher.windows = crate::launcher::open_windows(&self.model);
                 self.launcher.open();
                 // The whole output, dimmed, above everything; the keyboard all its own
                 self.open_panel(PanelKind::Launcher, Layer::Overlay, Anchor::all(), (0, 0), (0, 0, 0, 0), KeyboardInteractivity::Exclusive, -1);
@@ -800,6 +801,9 @@ impl App {
         let search = self.config.launcher.search.clone();
         if self.launcher.activate(index, &terminal, &search) {
             self.close_panel(PanelKind::Launcher);
+        }
+        if let Some(id) = self.launcher.focus.take() {
+            self.send(Command::FocusWindow(id));
         }
     }
 
@@ -1191,6 +1195,7 @@ impl App {
             Request::Day(open) => self.toggle_day(open),
             Request::Dock(show) => self.toggle_dock(show),
             Request::Sky(what) => self.sky_request(&what),
+            Request::Module(name) => self.send(Command::ScriptRefresh(name)),
             Request::Bar(show) => self.toggle_bar(show),
             Request::ArrangeBar(on) => self.arrange_bar_mode(on),
             Request::Menu(name) => self.menu_from_keys(&name),
@@ -1420,6 +1425,7 @@ pub fn preview(what: &str, query: &str, theme: &Theme, painter: &mut Painter, mo
     let (mut surf, pieces, background) = match what {
         "launcher" => {
             let mut launcher = crate::launcher::Launcher::new();
+            launcher.windows = crate::launcher::open_windows(model);
             launcher.open();
             if !query.is_empty() {
                 launcher.type_text(query);

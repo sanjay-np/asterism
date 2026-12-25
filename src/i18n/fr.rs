@@ -318,7 +318,12 @@ pub static ALL: &[(&str, &str)] = &[
     // The launcher
     ("Search apps", "Chercher une application"),
     ("Enter copies the emoji · Esc closes", "Entrée copie l'émoji · Échap ferme"),
-    ("= maths   ·   > a command   ·   >ssh a host   ·   :emoji   ·   ? the web", "= calcul   ·   > une commande   ·   >ssh un hôte   ·   :émoji   ·   ? le web"),
+    ("= maths   ·   > a command   ·   >ssh a host   ·   :emoji   ·   @ a window   ·   ? the web", "= calcul   ·   > une commande   ·   >ssh un hôte   ·   :émoji   ·   @ une fenêtre   ·   ? le web"),
+    ("OPEN WINDOWS", "FENÊTRES OUVERTES"),
+    ("APPS", "APPLICATIONS"),
+    ("{} · here now", "{} · ici"),
+    ("{} · workspace {}", "{} · bureau {}"),
+    ("No windows match", "Aucune fenêtre ne correspond"),
     ("MOST USED", "LES PLUS UTILISÉES"),
     ("ALL APPS", "TOUTES LES APPLICATIONS"),
     ("{} · Enter copies", "{} · Entrée copie"),

@@ -269,8 +269,8 @@ pub fn rounded_rows(x: f32, y: f32, w: f32, h: f32, radius: f32) -> Vec<(i32, i3
 
 /// Words on a faint card get the clock's soft shadow, so a busy wallpaper doesn't swallow them
 /// (those already shadowed are left as they are).
-fn shadow_words(piece: &mut Piece) {
-    let shadow = crate::theme::Rgba::BLACK.alpha(0.35);
+fn shadow_words(piece: &mut Piece, t: &Theme) {
+    let shadow = shadow_of(t);
     let mut prims = Vec::with_capacity(piece.prims.len() * 2);
     for prim in std::mem::take(&mut piece.prims) {
         let had = matches!(prims.last(), Some(Prim::Text { color, .. }) if *color == shadow);
@@ -286,9 +286,14 @@ fn shadow_words(piece: &mut Piece) {
     piece.prims = prims;
 }
 
+/// The soft shadow under words on the wallpaper: dark under light words, light under dark ones.
+fn shadow_of(t: &Theme) -> crate::theme::Rgba {
+    if t.light { crate::theme::Rgba::WHITE.alpha(0.3) } else { crate::theme::Rgba::BLACK.alpha(0.35) }
+}
+
 /// Text with a soft shadow, to read on any wallpaper.
-fn shadowed(piece: &mut Piece, x: f32, y: f32, text: String, font: Font, color: crate::theme::Rgba) {
-    piece.prims.push(Prim::Text { x: x + 1.5, y: y + 2.0, text: text.clone(), font, color: crate::theme::Rgba::BLACK.alpha(0.35) });
+fn shadowed(piece: &mut Piece, t: &Theme, x: f32, y: f32, text: String, font: Font, color: crate::theme::Rgba) {
+    piece.prims.push(Prim::Text { x: x + 1.5, y: y + 2.0, text: text.clone(), font, color: shadow_of(t) });
     piece.prims.push(Prim::Text { x, y, text, font, color });
 }
 
@@ -389,6 +394,46 @@ pub fn arrange(show: &[String], v: &mut View<'_>, places: &HashMap<String, Place
         // A widget catches the pointer: to be moved, and for its menu on a right click
         piece.blocks = true;
         pieces.push(piece);
+    }
+    pieces
+}
+
+/// Whether a widget stands on the wallpaper itself (no card, or one too faint to carry words),
+/// and so takes its ink from the picture under it.
+fn on_wallpaper(kind: &str, t: &Theme) -> bool {
+    card_radius(kind, t).is_none() || t.widget_opacity < 0.5
+}
+
+/// `arrange`, then, for the widgets standing on a part of the wallpaper their scheme doesn't
+/// suit (the light scheme's dark clock on a night sky), built again in the other scheme's ink.
+#[allow(clippy::too_many_arguments)]
+pub fn arrange_on(show: &[String], v: &mut View<'_>, places: &HashMap<String, Place>, size: (f32, f32), editing: bool, fits: &mut HashMap<String, Fit>, ground: Option<&crate::theme::Lightness>) -> Vec<Piece> {
+    let mut pieces = arrange(show, v, places, size, editing, fits);
+    let Some(ground) = ground else { return pieces };
+    let t = v.theme;
+    let (w, h) = (size.0.max(1.0), size.1.max(1.0));
+    let swap: Vec<String> = pieces
+        .iter()
+        .filter_map(|p| {
+            let kind = p.key.strip_prefix("widget.")?;
+            let light = crate::theme::wants_dark_ink(ground.within(p.x / w, p.y / h, (p.x + p.w) / w, (p.y + p.h) / h));
+            (on_wallpaper(kind, t) && light != t.light).then(|| p.key.clone())
+        })
+        .collect();
+    if swap.is_empty() {
+        return pieces;
+    }
+    let asked = v.requests.len();
+    v.theme = t.other();
+    let other = arrange(show, v, places, size, editing, &mut HashMap::new());
+    v.theme = t;
+    v.requests.truncate(asked);
+    for piece in &mut pieces {
+        if swap.contains(&piece.key)
+            && let Some(inked) = other.iter().find(|o| o.key == piece.key)
+        {
+            *piece = inked.clone();
+        }
     }
     pieces
 }
@@ -598,7 +643,7 @@ pub fn editor(widgets: Vec<Piece>, show: &[String], resizing: Option<&str>, acti
 pub fn build(kind: &str, v: &mut View<'_>, room: Option<(f32, f32)>) -> Option<Piece> {
     let mut piece = build_widget(kind, v, room)?;
     if v.theme.widget_shadow {
-        shadow_words(&mut piece);
+        shadow_words(&mut piece, v.theme);
     }
     Some(piece)
 }
@@ -616,8 +661,8 @@ fn build_widget(kind: &str, v: &mut View<'_>, room: Option<(f32, f32)>) -> Optio
             let (tw, th) = v.text.measure(&time, big);
             let (dw, dh) = v.text.measure(&date, small);
             let mut piece = Piece::new(key, tw.max(dw) + 8.0, th + dh - 10.0);
-            shadowed(&mut piece, 0.0, 0.0, time, big, t.widget_strong);
-            shadowed(&mut piece, 4.0, th - 14.0, date, small, t.widget_soft);
+            shadowed(&mut piece, t, 0.0, 0.0, time, big, t.widget_strong);
+            shadowed(&mut piece, t, 4.0, th - 14.0, date, small, t.widget_soft);
             piece.pad = 6.0;
             Some(piece)
         }
@@ -877,6 +922,35 @@ fn build_widget(kind: &str, v: &mut View<'_>, room: Option<(f32, f32)>) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn widgets_on_the_wallpaper_take_the_ink_that_reads_on_it() {
+        let luma = |c: crate::theme::Rgba| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        let config = crate::config::Config::default();
+        let light = Theme::with_scheme(&config, crate::palette::from_source(crate::theme::Rgba::rgb(0x4a, 0x6f, 0xd9)), true);
+        let (model, requested) = (Model::default(), HashSet::new());
+        let mut text = Text::new("sans");
+        let ground = |v: u8| {
+            let mut picture = tiny_skia::Pixmap::new(160, 100).unwrap();
+            picture.fill(tiny_skia::Color::from_rgba8(v, v, v, 255));
+            crate::theme::Lightness::measure(&picture)
+        };
+        // The clock's brightest words: dark on a light wallpaper, light on a night sky
+        let mut clock_over = |ground: &crate::theme::Lightness| {
+            let mut v = View { model: &model, theme: &light, text: &mut text, now: chrono::Local::now(), lyrics: false, requested: &requested, requests: Vec::new(), settings: &config.widgets, photo_step: 0 };
+            let pieces = arrange_on(&["clock".to_string()], &mut v, &HashMap::new(), (1600.0, 1000.0), false, &mut HashMap::new(), Some(ground));
+            pieces[0].prims.iter().filter_map(|p| if let Prim::Text { color, .. } = p && color.a > 0.5 { Some(luma(*color)) } else { None }).fold(0.0f32, f32::max)
+        };
+        assert!(clock_over(&ground(240)) < 0.4, "dark words on a light wallpaper");
+        assert!(clock_over(&ground(15)) > 0.6, "light words on a dark one");
+        // A cell's mean, over part of the screen
+        let mut half = tiny_skia::Pixmap::new(160, 100).unwrap();
+        half.fill(tiny_skia::Color::BLACK);
+        half.fill_rect(tiny_skia::Rect::from_xywh(80.0, 0.0, 80.0, 100.0).unwrap(), &tiny_skia::Paint { shader: tiny_skia::Shader::SolidColor(tiny_skia::Color::WHITE), ..Default::default() }, tiny_skia::Transform::identity(), None);
+        let half = crate::theme::Lightness::measure(&half);
+        assert!(half.within(0.0, 0.0, 0.4, 1.0) < 0.01 && half.within(0.6, 0.0, 1.0, 1.0) > 0.99);
+        assert!((half.within(0.0, 0.0, 1.0, 1.0) - 0.5).abs() < 0.05);
+    }
 
     #[test]
     fn a_blur_region_follows_the_cards_corners() {

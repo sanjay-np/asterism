@@ -202,6 +202,61 @@ impl Ground {
     }
 }
 
+/// How light the wallpaper is across the whole screen, in a coarse grid: what the desktop's
+/// widgets that stand on it (the clock, faint cards) take their ink from.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Lightness {
+    columns: usize,
+    rows: usize,
+    cells: Vec<f32>,
+}
+
+impl Lightness {
+    const COLUMNS: usize = 32;
+    const ROWS: usize = 20;
+
+    /// The mean luminance (linear) of each cell, from every 4th pixel each way.
+    pub fn measure(pixmap: &tiny_skia::Pixmap) -> Lightness {
+        let (w, h) = (pixmap.width().max(1), pixmap.height().max(1));
+        let (columns, rows) = (Self::COLUMNS, Self::ROWS);
+        let linear = |v: u8| {
+            let c = v as f32 / 255.0;
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        };
+        let (mut sums, mut counts) = (vec![0.0f32; columns * rows], vec![0u32; columns * rows]);
+        for y in (0..h).step_by(4) {
+            let row = (y as usize * rows / h as usize).min(rows - 1);
+            for x in (0..w).step_by(4) {
+                if let Some(p) = pixmap.pixel(x, y) {
+                    let c = p.demultiply();
+                    let cell = row * columns + (x as usize * columns / w as usize).min(columns - 1);
+                    sums[cell] += 0.2126 * linear(c.red()) + 0.7152 * linear(c.green()) + 0.0722 * linear(c.blue());
+                    counts[cell] += 1;
+                }
+            }
+        }
+        let cells = sums.iter().zip(&counts).map(|(s, n)| if *n == 0 { 0.0 } else { s / *n as f32 }).collect();
+        Lightness { columns, rows, cells }
+    }
+
+    /// The mean luminance over a box, in fractions of the screen (0 to 1 each way).
+    pub fn within(&self, x0: f32, y0: f32, x1: f32, y1: f32) -> f32 {
+        if self.cells.is_empty() {
+            return 0.0;
+        }
+        let span = |a: f32, b: f32, n: usize| {
+            let from = ((a.clamp(0.0, 1.0) * n as f32) as usize).min(n - 1);
+            (from, ((b.clamp(0.0, 1.0) * n as f32).ceil() as usize).clamp(from + 1, n))
+        };
+        let ((c0, c1), (r0, r1)) = (span(x0, x1, self.columns), span(y0, y1, self.rows));
+        let mut sum = 0.0;
+        for r in r0..r1 {
+            sum += self.cells[r * self.columns + c0..r * self.columns + c1].iter().sum::<f32>();
+        }
+        sum / ((c1 - c0) * (r1 - r0)) as f32
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Theme {
     pub style: BarStyle,
@@ -268,8 +323,44 @@ pub struct Theme {
     /// Durations, in milliseconds.
     pub fast: f32,
     pub normal: f32,
-    /// For the bare bar over a light wallpaper (`for_ground`): the light scheme's colours.
-    pub light_ink: Option<Box<Theme>>,
+    /// The light scheme (dark words on light surfaces), from `[colors] mode`.
+    pub light: bool,
+    /// For the bare bar over a ground the scheme doesn't suit (a light wallpaper under the
+    /// dark scheme, a dark one under the light): the other scheme's colours.
+    pub other_ink: Option<Box<Theme>>,
+}
+
+/// Whether the light scheme is wanted at `minute` (after midnight): `[colors] mode` light, or
+/// auto and between `light_from` and `dark_from`. `sun` is the weather's (sunrise, sunset) as
+/// "HH:MM", empty when unknown (then 07:00 and 19:00).
+pub fn wants_light(colors: &crate::config::Colors, minute: f32, sun: (&str, &str)) -> bool {
+    match colors.mode.trim().to_lowercase().as_str() {
+        "light" => true,
+        "auto" => {
+            let at = |text: &str, word: &str, sun: &str, fallback: &str| {
+                let text = text.trim();
+                let text = if text.is_empty() { word } else { text };
+                let sun = if text.eq_ignore_ascii_case(word) { sun } else { text };
+                crate::night::minutes(sun).or_else(|| crate::night::minutes(fallback)).unwrap_or(0.0)
+            };
+            let (from, to) = (at(&colors.light_from, "sunrise", sun.0, "07:00"), at(&colors.dark_from, "sunset", sun.1, "19:00"));
+            (minute - from).rem_euclid(1440.0) < (to - from).rem_euclid(1440.0)
+        }
+        _ => false,
+    }
+}
+
+/// `wants_light` by the clock now.
+pub fn light_now(colors: &crate::config::Colors, sun: (&str, &str)) -> bool {
+    use chrono::Timelike;
+    let now = chrono::Local::now();
+    wants_light(colors, (now.hour() * 60 + now.minute()) as f32, sun)
+}
+
+/// Whether a palette is a light one: its words darker than its surface.
+fn is_light(p: &crate::palette::Palette) -> bool {
+    let luma = |c: Rgba| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    luma(p.on_surface) < luma(p.surface)
 }
 
 impl Theme {
@@ -284,25 +375,46 @@ impl Theme {
         Self::with_palette(config, crate::palette::for_config(config))
     }
 
+    /// The scheme the config asks for now, by the clock (the app passes the weather's sun to
+    /// `with_scheme` instead).
     pub fn with_palette(config: &Config, p: crate::palette::Palette) -> Self {
-        let mut theme = Self::build(config, p, true);
-        // The bare bar stands on the wallpaper itself: over a light one, its words and icons
-        // take the light scheme's ink (your own text colours are for dark grounds, so not those)
-        if config.style == BarStyle::Transparent {
-            theme.light_ink = Some(Box::new(Self::build(config, crate::palette::light_from_source(p.source), false)));
-        }
+        Self::with_scheme(config, p, light_now(&config.colors, ("", "")))
+    }
+
+    /// The dark or the light scheme grown from the palette's colour (either may be given).
+    pub fn with_scheme(config: &Config, p: crate::palette::Palette, light: bool) -> Self {
+        let scheme = |light: bool| {
+            if light == is_light(&p) {
+                p
+            } else if light {
+                crate::palette::light_from_source(p.source)
+            } else {
+                crate::palette::from_source(p.source)
+            }
+        };
+        let mut theme = Self::build(config, scheme(light), light);
+        // What stands on the wallpaper itself (the bare bar, the desktop's clock): where the
+        // ground doesn't suit the scheme, its words and icons take the other scheme's ink
+        theme.other_ink = Some(Box::new(Self::build(config, scheme(!light), !light)));
         theme
     }
 
-    /// The ink for something on a light ground (the light scheme's, for a bare bar) or not.
+    /// The ink for something on a light ground or a dark one: the scheme's own where it suits,
+    /// the other scheme's where it doesn't (only a bare bar has that one).
+    #[cfg(test)]
     pub fn ink(&self, on_light: bool) -> &Theme {
-        match &self.light_ink {
-            Some(light) if on_light => light,
-            _ => self,
-        }
+        if on_light == self.light { self } else { self.other() }
     }
 
-    fn build(config: &Config, p: crate::palette::Palette, own_text: bool) -> Self {
+    /// The other scheme's ink (the bare bar's), or this one.
+    pub fn other(&self) -> &Theme {
+        self.other_ink.as_deref().unwrap_or(self)
+    }
+
+    /// Your own colours (`[colors] text`, `surface`…) are for the dark scheme, so the light
+    /// one leaves them out.
+    fn build(config: &Config, p: crate::palette::Palette, light: bool) -> Self {
+        let own_text = !light;
         let scale = match config.size {
             BarSize::Compact => 0.85,
             BarSize::Normal => 1.0,
@@ -328,7 +440,7 @@ impl Theme {
         };
         let widgets_tinted = config.colors.widgets.trim().to_lowercase() != "plain";
         let widget_opacity = config.widgets.opacity.min(100) as f32 / 100.0;
-        let surface = pick(&config.colors.surface, p.surface);
+        let surface = pick_text(&config.colors.surface, p.surface);
         Theme {
             style: config.style,
             on_top: config.position == Position::Top,
@@ -366,7 +478,7 @@ impl Theme {
             color_text: text,
             color_soft: soft,
             glow: primary,
-            card_deep: pick(&config.colors.card, p.surface_container),
+            card_deep: pick_text(&config.colors.card, p.surface_container),
             icon_tints,
             widget_strong: if widgets_tinted { text.mix(primary, 0.55) } else { text },
             widget_soft: if widgets_tinted { text.mix(primary, 0.35).alpha(0.9) } else { text.alpha(0.85) },
@@ -381,7 +493,8 @@ impl Theme {
 
             fast: 160.0,
             normal: 260.0,
-            light_ink: None,
+            light,
+            other_ink: None,
         }
     }
 
@@ -466,10 +579,48 @@ mod tests {
         let ink = bare.ink(true);
         assert!(light(ink.color_text) < 0.2 && light(ink.primary) < light(bare.primary), "dark words, a deeper accent");
         assert!(light(bare.color_text) > 0.9, "your own text colour stays on dark grounds");
-        // Bars that stand on their own surface never change
-        config.style = BarStyle::Line;
-        let line = Theme::with_palette(&config, crate::palette::from_source(Rgba::rgb(0x4a, 0x6f, 0xd9)));
-        assert!(line.light_ink.is_none() && std::ptr::eq(line.ink(true), &line));
+
+    }
+
+    #[test]
+    fn the_light_scheme_has_dark_words_and_the_bare_bar_light_ones_over_the_dark() {
+        let luma = |c: Rgba| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        let blue = crate::palette::from_source(Rgba::rgb(0x4a, 0x6f, 0xd9));
+        let mut config = Config::default();
+        config.colors.text = Some("#ffffff".into());
+        config.colors.surface = Some("#000000".into());
+        let light = Theme::with_scheme(&config, blue, true);
+        assert!(light.light && luma(light.surface) > 0.8 && luma(light.color_text) < 0.2, "light surfaces, dark words");
+        assert!(luma(light.card_deep) > 0.7, "cards light too");
+        // Your own colours are the dark scheme's: left out here, kept there
+        let dark = Theme::with_scheme(&config, blue, false);
+        assert!(!dark.light && luma(dark.color_text) > 0.99 && luma(dark.surface) < 0.01);
+        // Given either scheme, the same theme comes out
+        let again = Theme::with_scheme(&config, light.palette, false);
+        assert_eq!(again.palette, dark.palette);
+        // A bare bar in the light scheme takes the dark one's ink over a dark ground
+        config.style = BarStyle::Transparent;
+        let bare = Theme::with_scheme(&config, blue, true);
+        assert!(std::ptr::eq(bare.ink(true), &bare));
+        assert!(luma(bare.ink(false).color_text) > 0.9);
+    }
+
+    #[test]
+    fn auto_follows_the_day() {
+        let mut colors = crate::config::Colors::default();
+        let noon = 12.0 * 60.0;
+        let night = 22.0 * 60.0;
+        assert!(!wants_light(&colors, noon, ("", "")), "dark unless asked");
+        colors.mode = "Light".into();
+        assert!(wants_light(&colors, night, ("", "")));
+        colors.mode = "auto".into();
+        assert!(wants_light(&colors, noon, ("", "")) && !wants_light(&colors, night, ("", "")));
+        // The weather's sun: light from 06:10 to 17:40
+        assert!(wants_light(&colors, 6.5 * 60.0, ("06:10", "17:40")) && !wants_light(&colors, 18.0 * 60.0, ("06:10", "17:40")));
+        // Hours of your own, past midnight too (light through the night, for a night shift)
+        colors.light_from = "20:00".into();
+        colors.dark_from = "08:00".into();
+        assert!(wants_light(&colors, night, ("", "")) && !wants_light(&colors, noon, ("", "")));
     }
 
     #[test]

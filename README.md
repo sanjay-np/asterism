@@ -150,16 +150,19 @@ Asterism's look is called *hairline*: flat surfaces edged with a one-pixel outli
 a soft shadow, and the accent colour used sparingly, to mark what's on.
 
 **Colour comes from the wallpaper.** The scheme grows from the colour that stands out most in
-your picture and changes with it; `[colors] accent` sets one yourself. Bar icons and widgets can
-be *tinted* (the default), *accent*, *colourful* or *plain*. Corners can be rounded, small or
-square.
+your picture and changes with it; `[colors] accent` sets one yourself. It's dark by default;
+Settings → Look → Scheme makes it light, or light by day and dark by night (from sunrise to
+sunset at the weather's place, or hours of your own), and tells apps that follow the desktop's
+preference. Bar icons and widgets can be *tinted* (the default), *accent*, *colourful* or
+*plain*. Corners can be rounded, small or square.
 
 <p align="center"><img src="screenshots/readme/colours.png" alt="The same desktop in four colour schemes, each grown from a different wallpaper"></p>
 
 **Five bar styles:** `line` (the default), `floating`, `islands`, `transparent`, and `frame`,
 which runs a thin frame round the screen and hangs menus from the bar like drawers. The
 `transparent` bar reads the wallpaper under each item, and turns its words and icons dark where
-the picture is light.
+the picture is light (light where it's dark, in the light scheme). The desktop's clock and
+see-through widgets do the same.
 
 <p align="center"><img src="screenshots/readme/bars.png" alt="The bar in the line, floating, islands, transparent and frame styles"></p>
 
@@ -190,6 +193,7 @@ layer rules such as `layerrule = blur, asterism-dock`.
 | `tray` | Background apps (StatusNotifierItem) | Activate | App menu | Scroll the app |
 | `tools` | Screenshot and recording, colour picker, clipboard, microphone, stay awake | Menu, run or toggle | | |
 | `status` | Timers, notifications, keyboard layout, network, Bluetooth, volume, battery, control centre, settings, session | Their menus | Mute, Bluetooth, do not disturb | Volume |
+| `custom/NAME` | What a command of your own prints | Commands of your own | | |
 
 <p align="center"><img src="screenshots/readme/menus-1.png" alt="The music, sound, network and weather menus"></p>
 <p align="center"><img src="screenshots/readme/menus-2.png" alt="The calendar, timers, notification centre and battery menus"></p>
@@ -222,6 +226,26 @@ Arrangement does the same with buttons, and brings back what you took off.
 its room to windows. Touch that edge of the screen to bring it out; it slides away when you
 leave it and stays while one of its menus is open. Not available with the `frame` style.
 
+**Items of your own.** A `[modules.NAME]` table and `custom/NAME` in `[layout]` put a
+command's output on the bar: run every few seconds or minutes, or kept running with each line it
+prints shown as it comes. Clicks and the wheel run commands of their own. It reads plain lines
+(the words, then a tooltip) or Waybar's JSON (text, tooltip, class, percentage, which draws a
+ring), so most Waybar scripts work as they are:
+
+```toml
+[layout]
+right = ["custom/updates", "tools", "tray", "status"]
+
+[modules.updates]
+command = "checkupdates 2>/dev/null | wc -l | sed 's/^0$//'"   # an empty line hides it
+every = 1800
+icon = "down"
+label = "Updates waiting"
+left = "kitty -e sudo pacman -Syu"
+```
+
+`asterism msg module updates` runs one again at once, from a script or a keybinding.
+
 **Hot corners:** the top-right corner opens the control centre, the top-left corner your day.
 
 ## Control centre
@@ -249,7 +273,8 @@ checklist) and `notes.md`, saved as you type; what another program adds meanwhil
 ## Launcher
 
 The apps button, Mod+Space, or `asterism msg launcher`: your apps in a paged grid, the ones you
-open most in a row at the top.
+open most in a row at the top. Typing also finds the windows you have open, by title or app, in
+a row of their own above the apps: Enter goes to that window.
 
 <p align="center"><img src="screenshots/readme/launcher.png" alt="The launcher: a search field over a grid of apps"></p>
 
@@ -262,6 +287,7 @@ the apps you use most first. It also understands:
 | `> command` | Runs the command |
 | `>ssh name` | Hosts from `~/.ssh/config`; Enter connects in your terminal |
 | `:heart` | Emoji by name; Enter copies one |
+| `@`, `@ notes` | Every open window, or those that match; Enter goes there |
 | `? question` | A web search |
 
 Apps start in their own systemd scope, so restarting the shell never takes them down.
@@ -521,7 +547,8 @@ seconds, with no restart; an option you leave out keeps its default.
 | `[wallpaper]` · `[wallpaper.screens]` | Picture, video or GIF, fit, folder, rotation, transitions, live playback; a picture per screen |
 | `[privacy]` | What the privacy pill shows: `microphone`, `camera`, `screen` |
 | `[phone]` | The KDE Connect phone in the status icons: `enabled` |
-| `[colors]` | Accent, colour overrides, icon and widget tinting, app colour files |
+| `[colors]` | Dark, light or by the sun; accent, colour overrides, icon and widget tinting, app colour files |
+| `[modules.NAME]` | Bar items of your own: a command, how often, its icon, tooltip and clicks |
 | `[launcher]` · `[weather]` · `[timers]` | Terminal and search engine; place and units; focus lengths |
 | `[lock]` · `[power]` | Idle time, lock before sleep, fingerprint; dim, screens off, sleep, the lid and the power button |
 | `[night_light]` | Schedule and warmth |
@@ -578,6 +605,7 @@ pinned = ["firefox", "kitty", "org.gnome.Nautilus"]   # desktop file ids, in ord
 | `screenshot [region\|screen\|window]` · `screen-text` · `record [audio]` | Capture · copy text from a region · start or stop recording |
 | `timer MINUTES` · `timer pause\|cancel` · `focus` · `stopwatch [lap\|reset]` | Timers |
 | `pet feed\|play\|yarn\|bed\|nobed` · `pet add [ANIMAL[:COAT]]` · `pet [N] next\|away` | The pets and their things |
+| `module NAME` | Run one of your own bar items again now |
 | `reload` · `ping` | Read the config again · check the shell is running |
 
 `asterism unlock` releases the lock screen from a console (see [Troubleshooting](#troubleshooting)).

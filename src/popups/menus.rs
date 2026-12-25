@@ -27,7 +27,9 @@ pub(super) fn calendar(col: &mut Col) {
     let mut moon = Piece::new("cal.moon", r * 2.0, r * 2.0);
     let k = age / 29.530_588_853;
     let lit = (1.0 - (std::f64::consts::TAU * k).cos()) / 2.0;
-    moon.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: r * 2.0, h: r * 2.0, radius: r, color: t.color_text.alpha(0.92) });
+    // Its lit side is the words' colour, but a dark moon reads as a new one: grey in the light scheme
+    let shine = if t.light { t.outline.alpha(0.6) } else { t.color_text.alpha(0.92) };
+    moon.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: r * 2.0, h: r * 2.0, radius: r, color: shine });
     let dx = if k < 0.5 { -2.0 * r * lit as f32 } else { 2.0 * r * lit as f32 };
     moon.prims.push(Prim::Rect { x: dx, y: 0.0, w: r * 2.0, h: r * 2.0, radius: r, color: t.card_deep.alpha(0.94) });
     moon.label = Some(tr(moon_name(age)).into());

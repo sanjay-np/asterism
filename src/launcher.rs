@@ -1,5 +1,6 @@
 //! The launcher: your apps, found as you type, the ones you open most first. It also does
-//! maths (`2*pi`, `=sqrt(2)`), runs commands (`>htop`) and searches the web (`?rust layer shell`).
+//! maths (`2*pi`, `=sqrt(2)`), runs commands (`>htop`), finds open windows (as you type, or
+//! all of them after `@`) and searches the web (`?rust layer shell`).
 
 use crate::i18n::{tr, trf};
 use crate::model::{Command, Model};
@@ -336,6 +337,31 @@ pub enum Hit {
     Emoji(&'static str, &'static str),
     /// A host from ~/.ssh/config.
     Ssh(String),
+    /// An open window, by its place in `Launcher::windows`.
+    Window(usize),
+}
+
+/// A window that's open, as the launcher finds it: by its title, its app's id and name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenWindow {
+    pub id: u64,
+    pub app_id: String,
+    pub title: String,
+    /// The workspace it's on, as the bar shows it ("2", or its name).
+    pub workspace: String,
+    pub focused: bool,
+}
+
+/// Every open window, workspace by workspace in the bar's order.
+pub fn open_windows(model: &Model) -> Vec<OpenWindow> {
+    let mut found = Vec::new();
+    for ws in &model.compositor.workspaces {
+        let workspace = if ws.name.is_empty() { ws.idx.to_string() } else { ws.name.clone() };
+        for w in &ws.windows {
+            found.push(OpenWindow { id: w.id, app_id: w.app_id.clone(), title: w.title.clone(), workspace: workspace.clone(), focused: w.focused });
+        }
+    }
+    found
 }
 
 /// Every emoji with its name and group, from Unicode's list (see assets/emoji-LICENSE.txt).
@@ -381,8 +407,14 @@ pub struct Launcher {
     pub columns: usize,
     pub per_page: usize,
     /// With nothing typed, the first hits are the apps you open most, on a row of their own
-    /// (the rest of it left empty); 0 otherwise.
+    /// (the rest of it left empty); typing, the open windows that match; 0 otherwise.
     pub frequent: usize,
+    /// What that first row is: windows (typing) or the most used apps.
+    pub lead_windows: bool,
+    /// The windows open now, kept up to date by the app while the launcher shows.
+    pub windows: Vec<OpenWindow>,
+    /// A window chosen: the app focuses it (the launcher can't reach the compositor).
+    pub focus: Option<u64>,
 }
 
 fn counts_path() -> PathBuf {
@@ -438,7 +470,42 @@ fn closeness(text: &str, query: &str) -> i32 {
 impl Launcher {
     pub fn new() -> Self {
         let counts = std::fs::read_to_string(counts_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        Self { apps: Apps::default(), query: String::new(), selected: 0, hits: Vec::new(), counts, columns: 6, per_page: 24, frequent: 0 }
+        Self { apps: Apps::default(), query: String::new(), selected: 0, hits: Vec::new(), counts, columns: 6, per_page: 24, frequent: 0, lead_windows: false, windows: Vec::new(), focus: None }
+    }
+
+    /// The windows open now. While something is typed, the hits follow them (a window that
+    /// closes goes from the list); the choice stays where it was when it still can.
+    pub fn set_windows(&mut self, windows: Vec<OpenWindow>) {
+        if windows == self.windows {
+            return;
+        }
+        self.windows = windows;
+        if !self.query.trim().is_empty() {
+            let selected = self.selected;
+            self.search();
+            self.selected = selected.min(self.hits.len().saturating_sub(1));
+        }
+    }
+
+    /// The windows whose title, app id or app name match, best first (the focused one last:
+    /// you're already there). Every window, in order, for an empty query.
+    fn windows_matching(&self, query: &str) -> Vec<usize> {
+        let mut scored: Vec<(i32, usize)> = self
+            .windows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, w)| {
+                if query.is_empty() {
+                    return Some((0, i));
+                }
+                let name = crate::dock::entry(&self.apps.entries, &w.app_id).map(|e| e.name.clone()).unwrap_or_else(|| crate::dock::pretty(&w.app_id));
+                let score = closeness(&w.title, query).max(closeness(&name, query)).max(closeness(&w.app_id, query) / 2);
+                // Letters strewn through a long title are chance: only real matches there
+                (score >= 400).then_some((score - if w.focused { 300 } else { 0 }, i))
+            })
+            .collect();
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        scored.into_iter().map(|(_, i)| i).collect()
     }
 
     pub fn open(&mut self) {
@@ -450,8 +517,14 @@ impl Launcher {
     pub fn search(&mut self) {
         self.selected = 0;
         self.frequent = 0;
+        self.lead_windows = false;
         let query = self.query.trim().to_lowercase();
         let mut hits = Vec::new();
+        // @: every open window, narrowed by what follows
+        if let Some(rest) = query.strip_prefix('@') {
+            self.hits = self.windows_matching(rest.trim()).into_iter().map(Hit::Window).collect();
+            return;
+        }
         // >ssh: the hosts you know, narrowed by what follows
         if let Some(rest) = self.query.trim_start().strip_prefix(">ssh") {
             let wanted = rest.trim().to_lowercase();
@@ -509,6 +582,14 @@ impl Launcher {
             top.truncate(self.columns.min(FREQUENT_MAX));
             self.frequent = top.len();
             hits.extend(top.into_iter().map(Hit::App));
+        } else if !query.starts_with('=') {
+            // Typing: the open windows that match lead, on a row of their own (a row at most:
+            // more than that is better asked for with @)
+            let mut windows = self.windows_matching(&query);
+            windows.truncate(self.columns.min(FREQUENT_MAX));
+            self.frequent = windows.len();
+            self.lead_windows = !windows.is_empty();
+            hits.extend(windows.into_iter().map(Hit::Window));
         }
         let mut scored: Vec<(i32, usize)> = self
             .apps
@@ -609,6 +690,7 @@ impl Launcher {
     pub fn activate(&mut self, index: usize, terminal: &str, search: &str) -> bool {
         let Some(hit) = self.hits.get(index).cloned() else { return false };
         match hit {
+            Hit::Window(i) => self.focus = self.windows.get(i).map(|w| w.id),
             Hit::App(i) => {
                 let entry = self.apps.entries[i].clone();
                 let command = clean_exec(&entry.exec);
@@ -769,7 +851,7 @@ impl Launcher {
         let hint = if matches!(self.hits.first(), Some(Hit::Emoji(..))) {
             tr("Enter copies the emoji · Esc closes")
         } else {
-            tr("= maths   ·   > a command   ·   >ssh a host   ·   :emoji   ·   ? the web")
+            tr("= maths   ·   > a command   ·   >ssh a host   ·   :emoji   ·   @ a window   ·   ? the web")
         };
         let font = Font::new(t.text - 2.0);
         let (hw, hh) = view.text.measure(hint, font);
@@ -810,7 +892,8 @@ impl Launcher {
         };
         if labelled && page == 0 {
             let font = Font::new(t.text - 2.0).weight(600).spacing(1.0);
-            for (row, text) in [(0usize, tr("MOST USED")), (1, tr("ALL APPS"))] {
+            let names = if self.lead_windows { [tr("OPEN WINDOWS"), tr("APPS")] } else { [tr("MOST USED"), tr("ALL APPS")] };
+            for (row, text) in [(0usize, names[0]), (1, names[1])] {
                 let (lw, lh) = view.text.measure(text, font);
                 let mut label = Piece::new(format!("launcher.label.{row}"), lw, lh);
                 label.prims.push(Prim::Text { x: 0.0, y: 0.0, text: text.into(), font, color: t.primary });
@@ -843,6 +926,15 @@ impl Launcher {
                 Hit::Web(question) => (if question.is_empty() { tr("Search the web").into() } else { question.clone() }, tr("Search the web").into(), None),
                 Hit::Emoji(_, name) => (name.to_string(), String::new(), None),
                 Hit::Ssh(host) => (host.clone(), tr("Connect over SSH").into(), None),
+                Hit::Window(i) => {
+                    let w = &self.windows[*i];
+                    let entry = crate::dock::entry(&self.apps.entries, &w.app_id);
+                    let app = entry.map(|e| e.name.clone()).unwrap_or_else(|| crate::dock::pretty(&w.app_id));
+                    let title = if w.title.trim().is_empty() { app.clone() } else { w.title.clone() };
+                    let detail = if w.focused { trf("{} · here now", &[&app]) } else { trf("{} · workspace {}", &[&app, &w.workspace]) };
+                    let id = entry.map(|e| e.id.clone()).unwrap_or_else(|| w.app_id.clone());
+                    (title, detail, (!id.is_empty()).then_some(id))
+                }
             };
             let (ix, iy) = ((pw - ICON) / 2.0, 14.0);
             let picture = icon.as_ref().and_then(|id| view.model.app_icons.get(id).cloned().flatten());
@@ -897,7 +989,7 @@ impl Launcher {
             pieces.push(cell);
         }
         if self.hits.is_empty() {
-            let text = tr("No apps match");
+            let text = if self.query.trim_start().starts_with('@') { tr("No windows match") } else { tr("No apps match") };
             let (w, h) = view.text.measure(text, name_font);
             let mut none = Piece::new("launcher.none", w, h);
             none.prims.push(Prim::Text { x: 0.0, y: 0.0, text: text.into(), font: name_font, color: t.color_soft });
@@ -1015,6 +1107,45 @@ mod tests {
         launcher.search();
         assert_eq!(launcher.frequent, 0);
         assert_eq!(launcher.slot_of(0), 0);
+    }
+
+    #[test]
+    fn open_windows_lead_while_typing_and_all_come_after_an_at() {
+        let mut launcher = Launcher::new();
+        launcher.apps.entries = vec![Entry { id: "firefox".into(), name: "Firefox".into(), ..Default::default() }, Entry { id: "kitty".into(), name: "kitty".into(), ..Default::default() }];
+        launcher.columns = 4;
+        let window = |id: u64, app: &str, title: &str, focused: bool| OpenWindow { id, app_id: app.into(), title: title.into(), workspace: "1".into(), focused };
+        launcher.set_windows(vec![window(7, "kitty", "~/Projects", true), window(8, "firefox", "Rust docs — Mozilla Firefox", false), window(9, "kitty", "btop", false)]);
+        // By its title: the window leads, on its row, before the apps
+        launcher.query = "rust".into();
+        launcher.search();
+        assert!(launcher.lead_windows && launcher.frequent == 1);
+        assert_eq!(launcher.hits[0], Hit::Window(1));
+        // By its app: both kitty windows, the one you're in last, then the app itself
+        launcher.query = "kitty".into();
+        launcher.search();
+        assert_eq!(launcher.hits[..3], [Hit::Window(2), Hit::Window(0), Hit::App(1)]);
+        // Choosing one asks for its focus
+        assert!(launcher.activate(0, "", ""));
+        assert_eq!(launcher.focus, Some(9));
+        // Letters strewn through a title aren't a match
+        launcher.query = "rtd".into();
+        launcher.search();
+        assert!(!launcher.lead_windows);
+        // @: every window; @ and words: those that match
+        launcher.query = "@".into();
+        launcher.search();
+        assert_eq!(launcher.hits.len(), 3);
+        launcher.query = "@btop".into();
+        launcher.search();
+        assert_eq!(launcher.hits, [Hit::Window(2)]);
+        // A window that closes leaves the hits
+        launcher.set_windows(vec![window(7, "kitty", "~/Projects", true)]);
+        assert!(launcher.hits.is_empty());
+        // Nothing typed: the usual grid, no windows
+        launcher.query.clear();
+        launcher.search();
+        assert!(!launcher.hits.iter().any(|h| matches!(h, Hit::Window(_))));
     }
 
     #[test]

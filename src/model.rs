@@ -607,6 +607,8 @@ pub enum Request {
     Sky(String),
     /// Arrange mode on the bar: on, off, or the other way.
     ArrangeBar(Option<bool>),
+    /// One of your own bar items (`custom/NAME`) runs again now.
+    Module(String),
     /// With `autohide`, the bar out for a moment (Some(true)), in, or the other way round.
     Bar(Option<bool>),
     /// The power button was pressed (bound to `asterism msg power button`).
@@ -707,6 +709,8 @@ pub struct Model {
     pub apps: Vec<crate::launcher::Entry>,
     /// The apps with a camera on.
     pub camera: Vec<String>,
+    /// What your own bar items last printed, by name.
+    pub scripts: HashMap<String, crate::scripts::Output>,
 }
 
 /// What a screenshot takes.
@@ -779,6 +783,8 @@ pub enum Update {
     Camera(Vec<String>),
     /// The folder chosen in the desktop's dialog, or none (cancelled, no portal).
     FolderChosen(Option<std::path::PathBuf>),
+    /// One of your own bar items printed this.
+    Script(String, crate::scripts::Output),
 }
 
 impl Model {
@@ -833,6 +839,9 @@ impl Model {
             Update::Day(day) => self.day = day,
             Update::Trash(count) => self.trash = count,
             Update::Camera(apps) => self.camera = apps,
+            Update::Script(name, output) => {
+                self.scripts.insert(name, output);
+            }
             // The app puts what's read and written together with what was changed since
             Update::DaySaved(..) => {}
             Update::FolderChosen(_) => {}
@@ -975,4 +984,9 @@ pub enum Command {
     AuthRespond(String, Secret),
     AuthCancel(String),
     Run(String),
+    /// Your own bar items to keep running (the rest are ended); one to run again now; a command
+    /// one of them runs for a click, after which it runs again.
+    Scripts(Vec<(String, crate::scripts::ScriptModule)>),
+    ScriptRefresh(String),
+    ScriptAct(String, String),
 }

@@ -294,7 +294,8 @@ impl App {
             settings: &self.config.widgets,
             photo_step: self.photo_step,
         };
-        let mut pieces = crate::widgets::arrange(&self.config.widgets.show, &mut view, &self.widget_places, (w, h), editing, &mut self.widget_fits);
+        let ground = self.backdrops.iter().find(|b| b.output == output).and_then(|b| b.lightness.as_ref());
+        let mut pieces = crate::widgets::arrange_on(&self.config.widgets.show, &mut view, &self.widget_places, (w, h), editing, &mut self.widget_fits, ground);
         for request in std::mem::take(&mut view.requests) {
             match &request {
                 Command::FetchArt(url) => {

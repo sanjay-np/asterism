@@ -178,7 +178,7 @@ impl App {
         if image != self.config.wallpaper.image || self.grown_from.is_none() {
             return;
         }
-        self.theme = Theme::with_palette(&self.config, palette);
+        self.theme = Theme::with_scheme(&self.config, palette, self.light_wanted());
         self.repaint_everything();
         self.send_app_colors();
         self.sync_backdrops();

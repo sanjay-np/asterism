@@ -279,7 +279,9 @@ pub fn key(w: u32, h: u32, scale: f32, planet: &Planet, settings: &WallpaperSett
         live_covered: still.live_covered,
         ..settings.clone()
     };
-    (w, h, (scale * 120.0) as u32, planet.id, format!("{drawn:?}"), palette.source.key()).hash(&mut hasher);
+    // Without a picture the quiet gradient is drawn in the scheme's colours, dark or light
+    let scheme = if settings.image.trim().is_empty() { palette.surface.key() } else { 0 };
+    (w, h, (scale * 120.0) as u32, planet.id, format!("{drawn:?}"), palette.source.key(), scheme).hash(&mut hasher);
     if let Ok(meta) = std::fs::metadata(crate::config::expand_home(settings.image.trim())) {
         meta.modified().ok().hash(&mut hasher);
     }

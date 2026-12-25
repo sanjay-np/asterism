@@ -3,7 +3,7 @@
 //! file is rewritten only when the colours change, and kitty is asked to read its config again.
 //!
 //! The sixteen terminal colours keep their usual meanings (red is still red) but lean a little
-//! toward the wallpaper's colour, at tones that read on the scheme's dark surface.
+//! toward the wallpaper's colour, at tones that read on the scheme's surface, dark or light.
 
 use crate::palette::Palette;
 use crate::theme::Rgba;
@@ -45,13 +45,20 @@ pub fn terminal(p: &Palette) -> Terminal {
         rgba(Hct::from(leaned.get_hue(), leaned.get_chroma().clamp(36.0, 56.0), tone).into())
     };
     let mut ansi = [Rgba::BLACK; 16];
-    ansi[0] = p.surface_container_high;
-    ansi[8] = p.outline;
-    ansi[7] = p.on_surface_variant;
-    ansi[15] = p.on_surface;
+    let luma = |c: Rgba| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    let light = luma(p.on_surface) < luma(p.surface);
+    // On a light background black is the words' colour and "white" a mid grey (true white
+    // would vanish); the colours go deep enough to read
+    let (normal, bright) = if light {
+        (ansi[0], ansi[8], ansi[7], ansi[15]) = (p.on_surface, p.on_surface_variant, p.outline, p.outline_variant);
+        (40.0, 50.0)
+    } else {
+        (ansi[0], ansi[8], ansi[7], ansi[15]) = (p.surface_container_high, p.outline, p.on_surface_variant, p.on_surface);
+        (70.0, 80.0)
+    };
     for (i, hue) in HUES.iter().enumerate() {
-        ansi[i + 1] = tinted(*hue, 70.0);
-        ansi[i + 9] = tinted(*hue, 80.0);
+        ansi[i + 1] = tinted(*hue, normal);
+        ansi[i + 9] = tinted(*hue, bright);
     }
     Terminal { background: p.surface, foreground: p.on_surface, cursor: p.primary, selection_background: p.primary_container, selection_foreground: p.on_primary_container, ansi }
 }
@@ -206,6 +213,13 @@ mod tests {
             for i in 1..7 {
                 assert!(light(t.ansi[i]) > light(t.background) + 0.25, "colour {i} too dark");
                 assert!(light(t.ansi[i + 8]) > light(t.ansi[i]), "bright {i} not brighter");
+            }
+            // The light scheme: the colours deep enough to read on its light background
+            let t = terminal(&crate::palette::light_from_source(source));
+            assert!(light(t.background) > 0.8 && light(t.foreground) < 0.2 && light(t.ansi[0]) < 0.2);
+            assert!(t.ansi[1].r > t.ansi[1].g && t.ansi[2].g > t.ansi[2].r, "red and green kept");
+            for i in 1..7 {
+                assert!(light(t.ansi[i + 8]) < light(t.background) - 0.25, "colour {i} too light");
             }
         }
     }

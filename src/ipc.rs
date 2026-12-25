@@ -41,6 +41,7 @@ asterism msg COMMAND
                                    (what's falling outside); clear sweeps it away; bare: on and off
     sky more|less                  Heavier or lighter, from a sprinkle to a blizzard
     bar arrange [on|off]           Drag the bar's items about (Done or this again to finish)
+    module NAME                    Run one of your own bar items (custom/NAME) again now
     bar show|hide|toggle           With autohide: bring the bar out for a moment, or put it away
     overview [open|close]          Toggle the window overview
     widgets [edit|done]            Arrange the desktop's widgets (add, remove, move), or finish
@@ -136,6 +137,7 @@ pub fn parse(words: &[&str]) -> Result<Request, String> {
         ["bar", "arrange", "on"] => Request::ArrangeBar(Some(true)),
         ["bar", "arrange", "off"] => Request::ArrangeBar(Some(false)),
         ["dock"] => Request::Dock(None),
+        ["module", name] | ["module", name, "refresh"] => Request::Module(name.trim_start_matches("custom/").to_string()),
         ["sky"] => Request::Sky("toggle".into()),
         ["sky", what @ ("snow" | "rain" | "leaves" | "petals" | "weather" | "off" | "clear" | "toggle" | "more" | "less")] => Request::Sky(what.to_string()),
         ["dock", "show"] => Request::Dock(Some(true)),
@@ -304,6 +306,8 @@ mod tests {
         assert_eq!(parse(&["sky", "leaves"]), Ok(Request::Sky("leaves".into())));
         assert_eq!(parse(&["sky", "clear"]), Ok(Request::Sky("clear".into())));
         assert_eq!(parse(&["sky", "more"]), Ok(Request::Sky("more".into())));
+        assert_eq!(parse(&["module", "updates"]), Ok(Request::Module("updates".into())));
+        assert_eq!(parse(&["module", "custom/vpn", "refresh"]), Ok(Request::Module("vpn".into())));
         assert!(parse(&["sky", "hail"]).is_err());
         assert_eq!(parse(&["clipboard"]), Ok(Request::Clipboard(None)));
         assert_eq!(parse(&["shortcuts", "open"]), Ok(Request::Shortcuts(Some(true))));

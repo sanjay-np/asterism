@@ -87,8 +87,12 @@ pub const BAR_ITEMS: [(&str, &str, &str); 10] = [
 /// The bar's parts as they read across: left, middle, right.
 pub const BAR_PARTS: [&str; 3] = ["left", "center", "right"];
 
-/// A bar item's name here and its icon (one the shell doesn't know keeps its own name).
+/// A bar item's name here and its icon (one the shell doesn't know keeps its own name; one of
+/// your own, `custom/NAME`, is its name).
 pub fn bar_item(name: &str) -> (String, &'static str) {
+    if let Some(own) = name.strip_prefix("custom/") {
+        return (own.to_string(), "sliders");
+    }
     BAR_ITEMS.iter().find(|(n, ..)| *n == name).map_or((name.to_string(), "layout"), |(_, label, icon)| (label.to_string(), *icon))
 }
 
@@ -181,7 +185,9 @@ pub fn arrange_bar(parts: [&[String]; 3], how: &BarMove) -> Option<[Vec<String>;
 fn arrangement(c: &Config, picked: Option<&str>) -> Row {
     let l = &c.layout;
     let parts = [l.left.clone(), l.center.clone(), l.right.clone()];
-    let hidden: Vec<String> = BAR_ITEMS.iter().map(|(n, ..)| n.to_string()).filter(|n| !parts.iter().any(|p| p.contains(n))).collect();
+    // (your own items among them, once the config describes them)
+    let own = c.modules.keys().map(|name| format!("custom/{name}"));
+    let hidden: Vec<String> = BAR_ITEMS.iter().map(|(n, ..)| n.to_string()).chain(own).filter(|n| !parts.iter().any(|p| p.contains(n))).collect();
     // A pick that's no longer anywhere (a name taken out of the file) is let go
     let picked = picked.filter(|p| parts.iter().any(|l| l.iter().any(|m| m == p)) || hidden.iter().any(|m| m == p));
     let about = match picked {
@@ -340,6 +346,15 @@ fn row(keys: &[&str], label: &str, about: &str, control: Control) -> Row {
 /// A group's title over its own card.
 fn section(label: &str, about: &str) -> Row {
     Row { keys: Vec::new(), label: label.into(), about: about.into(), control: Control::Section }
+}
+
+/// `[colors] mode` as one of the three: anything else is dark.
+fn scheme_mode(mode: &str) -> &'static str {
+    match mode.trim().to_lowercase().as_str() {
+        "light" => "light",
+        "auto" => "auto",
+        _ => "dark",
+    }
 }
 
 fn choice(options: &[(&str, &str)], current: &str) -> Control {
@@ -646,36 +661,54 @@ fn power_rows(c: &Config, model: &Model) -> Vec<Row> {
     list
 }
 
+/// The Look page: colours (and the scheme's hours when it follows the sun), shape, language,
+/// frosted glass, apps' colours.
+fn look_rows(c: &Config) -> Vec<Row> {
+    let mut list = vec![
+        section("Colours", "Grown from the wallpaper"),
+        row(&["colors", "mode"], "Scheme", "Dark, light, or light by day and dark by night", choice(&[("Dark", "dark"), ("Light", "light"), ("By the sun", "auto")], scheme_mode(&c.colors.mode))),
+    ];
+    if scheme_mode(&c.colors.mode) == "auto" {
+        let morning = [("Sunrise", "sunrise"), ("06:00", "06:00"), ("07:00", "07:00"), ("08:00", "08:00"), ("09:00", "09:00")];
+        let from = if c.colors.light_from.trim().is_empty() { "sunrise" } else { c.colors.light_from.trim() };
+        let to = if c.colors.dark_from.trim().is_empty() { "sunset" } else { c.colors.dark_from.trim() };
+        list.push(row(&["colors", "light_from"], "Light from", "Sunrise and sunset at the weather's place", choice(&morning, from)));
+        let evening = [("Sunset", "sunset"), ("18:00", "18:00"), ("19:00", "19:00"), ("20:00", "20:00"), ("21:00", "21:00")];
+        list.push(row(&["colors", "dark_from"], "Dark from", "", choice(&evening, to)));
+    }
+    list.extend([
+        row(
+            &["colors", "bar_icons"],
+            "Bar icons",
+            "In the wallpaper's colours, the accent, a colour for each group, or plain",
+            choice(&[("Tinted", "tinted"), ("Accent", "accent"), ("Colourful", "colourful"), ("Plain", "plain")], if c.colors.bar_icons.trim().is_empty() { "tinted" } else { c.colors.bar_icons.trim() }),
+        ),
+        row(&["colors", "widgets"], "Desktop widgets", "The clock, headings and cards in the wallpaper's colours, or plain", choice(&[("Tinted", "tinted"), ("Plain", "plain")], if c.colors.widgets.trim().is_empty() { "tinted" } else { c.colors.widgets.trim() })),
+        section("Shape", ""),
+        row(&["corners"], "Corners", "Of menus, panels, pop-ups and what's in them", choice(&[("Rounded", "rounded"), ("Small", "small"), ("Square", "square")], crate::theme::corners_name(&c.corners))),
+        section("Language", ""),
+        row(&["language"], "Language", "Of the bar, its menus, the launcher, notifications and the lock screen (this window stays English)", choice(&[("As the system", "auto"), ("English", "en"), ("Français", "fr")], if c.language.trim().is_empty() { "auto" } else { c.language.trim() })),
+        section("Frosted glass", "The compositor blurs what's behind (niri 26, and others that offer it)"),
+        row(&["blur", "dock"], "Dock", "", Control::Switch(c.blur.dock)),
+        row(&["blur", "launcher"], "App launcher", "", Control::Switch(c.blur.launcher)),
+        row(&["blur", "overview"], "Window overview", "", Control::Switch(c.blur.overview)),
+        row(&["blur", "wallpapers"], "Wallpaper picker", "", Control::Switch(c.blur.wallpapers)),
+        row(&["blur", "control"], "Control centre", "Not with the frame style, where it's joined to the frame", Control::Switch(c.blur.control)),
+        row(&["blur", "notifications"], "Notifications", "The pop-ups and the notification centre", Control::Switch(c.blur.notifications)),
+        row(&["widgets", "blur"], "Desktop widgets", "Goes well with a lighter widget background (Desktop)", Control::Switch(c.widgets.blur)),
+        section("Your apps' colours", "The wallpaper's colours written for them; each needs one line in its own config"),
+        in_list(&["colors", "apps"], &c.colors.apps, "kitty", "kitty", "kitty.conf: include asterism-colors.conf"),
+        in_list(&["colors", "apps"], &c.colors.apps, "foot", "foot", "foot.ini: include=~/.config/foot/asterism-colors.ini"),
+        in_list(&["colors", "apps"], &c.colors.apps, "alacritty", "Alacritty", "alacritty.toml: import ~/.config/alacritty/asterism-colors.toml"),
+        in_list(&["colors", "apps"], &c.colors.apps, "gtk", "GTK apps", "gtk.css: @import url(\"asterism-colors.css\");"),
+    ]);
+    list
+}
+
 pub fn rows(page: usize, c: &Config, model: &Model, pick: &Pick) -> Vec<Row> {
     let lower = |s: &str| s.to_lowercase();
     match page {
-        0 => vec![
-            section("Colours", "Grown from the wallpaper"),
-            row(
-                &["colors", "bar_icons"],
-                "Bar icons",
-                "In the wallpaper's colours, the accent, a colour for each group, or plain",
-                choice(&[("Tinted", "tinted"), ("Accent", "accent"), ("Colourful", "colourful"), ("Plain", "plain")], if c.colors.bar_icons.trim().is_empty() { "tinted" } else { c.colors.bar_icons.trim() }),
-            ),
-            row(&["colors", "widgets"], "Desktop widgets", "The clock, headings and cards in the wallpaper's colours, or plain", choice(&[("Tinted", "tinted"), ("Plain", "plain")], if c.colors.widgets.trim().is_empty() { "tinted" } else { c.colors.widgets.trim() })),
-            section("Shape", ""),
-            row(&["corners"], "Corners", "Of menus, panels, pop-ups and what's in them", choice(&[("Rounded", "rounded"), ("Small", "small"), ("Square", "square")], crate::theme::corners_name(&c.corners))),
-            section("Language", ""),
-            row(&["language"], "Language", "Of the bar, its menus, the launcher, notifications and the lock screen (this window stays English)", choice(&[("As the system", "auto"), ("English", "en"), ("Français", "fr")], if c.language.trim().is_empty() { "auto" } else { c.language.trim() })),
-            section("Frosted glass", "The compositor blurs what's behind (niri 26, and others that offer it)"),
-            row(&["blur", "dock"], "Dock", "", Control::Switch(c.blur.dock)),
-            row(&["blur", "launcher"], "App launcher", "", Control::Switch(c.blur.launcher)),
-            row(&["blur", "overview"], "Window overview", "", Control::Switch(c.blur.overview)),
-            row(&["blur", "wallpapers"], "Wallpaper picker", "", Control::Switch(c.blur.wallpapers)),
-            row(&["blur", "control"], "Control centre", "Not with the frame style, where it's joined to the frame", Control::Switch(c.blur.control)),
-            row(&["blur", "notifications"], "Notifications", "The pop-ups and the notification centre", Control::Switch(c.blur.notifications)),
-            row(&["widgets", "blur"], "Desktop widgets", "Goes well with a lighter widget background (Desktop)", Control::Switch(c.widgets.blur)),
-            section("Your apps' colours", "The wallpaper's colours written for them; each needs one line in its own config"),
-            in_list(&["colors", "apps"], &c.colors.apps, "kitty", "kitty", "kitty.conf: include asterism-colors.conf"),
-            in_list(&["colors", "apps"], &c.colors.apps, "foot", "foot", "foot.ini: include=~/.config/foot/asterism-colors.ini"),
-            in_list(&["colors", "apps"], &c.colors.apps, "alacritty", "Alacritty", "alacritty.toml: import ~/.config/alacritty/asterism-colors.toml"),
-            in_list(&["colors", "apps"], &c.colors.apps, "gtk", "GTK apps", "gtk.css: @import url(\"asterism-colors.css\");"),
-        ],
+        0 => look_rows(c),
         1 => {
             // The date's choices shown as today would be
             let today = chrono::Local::now();

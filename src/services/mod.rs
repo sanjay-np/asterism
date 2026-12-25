@@ -19,6 +19,7 @@ mod polkit;
 mod portal;
 mod power;
 mod privacy;
+mod scripts;
 mod spectrum;
 mod tray;
 mod weather;
@@ -111,6 +112,7 @@ async fn run(out: Out, mut commands: UnboundedReceiver<Command>, kind: Composito
     let lyrics = start(out.clone(), lyrics::run);
     let audio = start(out.clone(), audio::run);
     let spectrum = start(out.clone(), spectrum::run);
+    let scripts = start(out.clone(), scripts::run);
     tokio::spawn(privacy::run(out.clone()));
 
     let session = match dbus::session().await {
@@ -317,6 +319,9 @@ async fn run(out: Out, mut commands: UnboundedReceiver<Command>, kind: Composito
                 });
             }
             Run(line) => run_detached(&line),
+            Scripts(_) | ScriptRefresh(_) | ScriptAct(..) => {
+                let _ = scripts.send(command);
+            }
         }
     }
 }

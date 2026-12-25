@@ -437,6 +437,8 @@ pub struct App {
     /// The picture the colours grew from (or are growing from now, on the services thread);
     /// none when they come from an accent or the default.
     grown_from: Option<crate::palette::Picture>,
+    /// The colour-scheme preference last told to apps (`tell_colour_scheme`): none yet.
+    told_scheme: Option<bool>,
     /// The keyboard shortcuts sheet, while it's open.
     sheet: Option<crate::shortcuts::Sheet>,
     /// The dashboard, while it's open.
@@ -792,6 +794,11 @@ impl App {
         if notifications {
             self.sync_toasts();
         }
+        // The launcher finds open windows: they come and go while it shows
+        if dock && let Some(index) = self.panel_index(PanelKind::Launcher) {
+            self.launcher.set_windows(crate::launcher::open_windows(&self.model));
+            self.panels[index].surf.dirty = true;
+        }
         if auth {
             self.sync_auth();
         }
@@ -841,6 +848,38 @@ impl App {
         }
     }
 
+    /// Whether the light scheme is wanted now: `[colors] mode`, and for "auto" the weather's sun.
+    pub(super) fn light_wanted(&self) -> bool {
+        let w = &self.model.weather;
+        crate::theme::light_now(&self.config.colors, (&w.sunrise, &w.sunset))
+    }
+
+    /// "auto" turns light at sunrise and dark at sunset: everything is painted again then, and
+    /// apps that follow the desktop's preference are told.
+    fn follow_light(&mut self) {
+        let light = self.light_wanted();
+        if light != self.theme.light {
+            log::info!("the {} scheme from now", if light { "light" } else { "dark" });
+            self.theme = Theme::with_scheme(&self.config, self.theme.palette, light);
+            self.repaint_everything();
+            self.send_app_colors();
+            self.sync_backdrops();
+        }
+        self.tell_colour_scheme();
+    }
+
+    /// GTK 4, libadwaita, browsers and the portal read the desktop's colour-scheme preference:
+    /// set to the scheme shown, but only once you've chosen light or auto (a dark shell leaves
+    /// your own choice alone), and only when it changes.
+    fn tell_colour_scheme(&mut self) {
+        let mode = self.config.colors.mode.trim().to_lowercase();
+        if (mode == "light" || mode == "auto" || self.told_scheme.is_some()) && self.told_scheme != Some(self.theme.light) {
+            self.told_scheme = Some(self.theme.light);
+            let word = if self.theme.light { "prefer-light" } else { "prefer-dark" };
+            self.send(Command::Run(format!("gsettings set org.gnome.desktop.interface color-scheme {word}")));
+        }
+    }
+
     /// The scheme's files for the apps that want them (written only where they changed).
     fn send_app_colors(&self) {
         if !self.config.colors.apps.is_empty() {
@@ -852,6 +891,7 @@ impl App {
         self.send(Command::WeatherSettings(self.config.weather.clone()));
         self.send(Command::LockBeforeSleep(self.config.lock.before_sleep));
         self.send(Command::WatchPhones(self.config.phone.enabled));
+        self.send(Command::Scripts(crate::scripts::placed(&self.config)));
         self.send_notification_rules();
     }
 
@@ -868,6 +908,7 @@ impl App {
         self.tick_timers();
         self.save_day(false);
         self.apply_night_light();
+        self.follow_light();
         self.watch_idle();
         self.sync_power_keys();
         if self.model.recording.is_some() {
@@ -943,7 +984,7 @@ impl App {
         crate::i18n::set(crate::i18n::choose(&self.config.language));
         self.send_settings();
         let palette = self.palette_now();
-        self.theme = Theme::with_palette(&self.config, palette);
+        self.theme = Theme::with_scheme(&self.config, palette, self.light_wanted());
         self.tools = tools_for(&self.config, self.idle_inhibit.is_some());
         // The same fonts, scanned once: only the family and the icons may change
         self.painter.configure(&self.config.font, &self.config.icons);
@@ -1452,6 +1493,7 @@ pub fn run(config_path: PathBuf) -> anyhow::Result<()> {
         picker: None,
         folder_asked: None,
         grown_from,
+        told_scheme: None,
         sheet: None,
         dashboard: None,
         settings: None,

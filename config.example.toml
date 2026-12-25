@@ -36,10 +36,31 @@ date = "%A, %B %-d"       # strftime; "%a %-d %b" is shorter, "" hides the date
 [layout]
 # (Settings → Bar → Arrangement moves them by clicks and writes these three lists.)
 # Modules: pages, clock (opens the calendar), day (your day: timers, to-do and notes, with how
-# many tasks are left), weather, media, resources, tray, tools, status, launcher (an apps button)
+# many tasks are left), weather, media, resources, tray, tools, status, launcher (an apps button),
+# and custom/NAME for one of your own (see [modules] below)
 left = ["launcher", "pages"]
 center = ["resources", "clock", "day", "weather", "media"]
 right = ["tools", "tray", "status"]
+
+# Bar items of your own: a command whose output the bar shows. Put "custom/NAME" in a list above.
+# It prints plain lines (the words; then the tooltip; then a state: good or warning), or one line
+# of JSON as Waybar's custom modules do: {"text", "tooltip", "icon", "class", "percentage"} (a
+# percentage draws a ring round the icon). An empty line hides the item. Words may hold any
+# glyph your fonts have (Nerd Font icons, emoji); `icon` is one of the shell's own: add, apps,
+# battery-full, bell, bluetooth, calendar, camera, checklist, cloud, coffee, cpu, down, energy,
+# gear-six, image, keyboard, lock, moon, music, paw, phone, power, ram, refresh, search, sliders,
+# speed, sun, thermometer, timer, trash, up, wifi-high…
+#
+# [modules.updates]
+# command = "checkupdates 2>/dev/null | wc -l | sed 's/^0$//'"   # nothing to update: hidden
+# every = 1800              # seconds between runs; 0 runs it once (and on `asterism msg module NAME`)
+# icon = "down"
+# label = "Updates waiting"  # the tooltip when the output gives none
+# left = "kitty -e sudo pacman -Syu"   # also right, middle, scroll_up, scroll_down; it runs again after
+#
+# [modules.song]
+# command = "playerctl --follow metadata --format '{{ artist }} – {{ title }}'"
+# watch = true              # kept running: each line it prints is the new state
 
 # The status items, in order: notifications (needs swaync), keyboard (shown with two
 # layouts or more), network, bluetooth, volume, battery, control (the control centre),
@@ -151,6 +172,13 @@ search = "https://duckduckgo.com/?q={}"
 # text = "#e6e0e9"
 # text_soft = "#cac4d0"
 # warn = "#f2b8b5"
+# (Those are for the dark scheme; the light one leaves them out.)
+# The scheme: "dark", "light", or "auto": light from `light_from` to `dark_from` ("HH:MM", or
+# "sunrise" / "sunset" at the weather's place). Apps that follow the desktop's light or dark
+# preference (GTK 4, browsers) are told, once you've picked light or auto.
+mode = "dark"
+# light_from = "sunrise"
+# dark_from = "sunset"
 # The bar's icons in the wallpaper's colours: "tinted" (leaning toward them, the default),
 # "accent" (its accent colour), "colourful" (status, machine and tools a colour each) or "plain".
 bar_icons = "tinted"

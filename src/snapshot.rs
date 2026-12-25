@@ -136,6 +136,7 @@ pub fn run(config_path: &Path, options: Options) -> anyhow::Result<()> {
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     let _ = commands.send(crate::model::Command::WeatherSettings(config.weather.clone()));
     let _ = commands.send(crate::model::Command::WatchPhones(config.phone.enabled));
+    let _ = commands.send(crate::model::Command::Scripts(crate::scripts::placed(&config)));
     let mut model = Model::default();
     let until = Instant::now() + Duration::from_secs_f32(options.wait);
     let mut asked = false;
@@ -339,6 +340,7 @@ pub fn run(config_path: &Path, options: Options) -> anyhow::Result<()> {
         let (w, h) = ((options.width * scale) as u32, (options.width * 0.625 * scale) as u32);
         let mut picture = crate::world::render(w, h, scale, crate::theme::planet(&config.planet), &config.wallpaper, &theme.palette).ok_or_else(|| anyhow::anyhow!("nothing drawn"))?;
         let ground = ground_of(&theme, &picture, scale);
+        let lightness = crate::theme::Lightness::measure(&picture);
         // The desktop's widgets, where they'd stand
         let mut desk_canvas = None;
         if !config.widgets.show.is_empty() || editing {
@@ -350,7 +352,7 @@ pub fn run(config_path: &Path, options: Options) -> anyhow::Result<()> {
             let mut pieces = Vec::new();
             for _ in 0..3 {
                 let mut view = crate::widgets::View { model: &model, theme: &theme, text: &mut painter.text, now: chrono::Local::now(), lyrics: config.widgets.lyrics, requested: &requested, requests: Vec::new(), settings: &config.widgets, photo_step: 0 };
-                pieces = crate::widgets::arrange(&config.widgets.show, &mut view, &places, (dw, dh), editing, &mut HashMap::new());
+                pieces = crate::widgets::arrange_on(&config.widgets.show, &mut view, &places, (dw, dh), editing, &mut HashMap::new(), Some(&lightness));
                 let requests = std::mem::take(&mut view.requests);
                 for request in requests {
                     match request {

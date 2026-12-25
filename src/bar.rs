@@ -813,12 +813,78 @@ impl Ctx<'_> {
                 piece.label = Some(tr("Apps").into());
                 Module { pieces: vec![piece], spacing: 0.0 }
             }
+            custom if custom.starts_with("custom/") => self.script(&custom["custom/".len()..]),
             other => {
                 log::warn!("no bar module called {other:?}");
                 return None;
             }
         };
         (!module.pieces.is_empty()).then_some(module)
+    }
+
+    // ------------------------------------------------------------ your own
+
+    /// One of your own items (`[modules.NAME]`): what its command last printed, an icon before
+    /// it (in a ring when it gives a percentage), in the warning colour or the accent when its
+    /// state says so. Nothing until it has run, nor when it printed nothing.
+    fn script(&mut self, name: &str) -> Module {
+        use crate::scripts::State;
+        let none = Module { pieces: Vec::new(), spacing: 0.0 };
+        let (Some(spec), Some(out)) = (self.config.modules.get(name), self.model.scripts.get(name)) else { return none };
+        if out.is_empty() {
+            return none;
+        }
+        let t = self.theme;
+        let (tint, words) = match out.state {
+            State::Warn => (t.warn, t.warn),
+            State::Good => (t.lit, t.color_text),
+            State::Normal => (t.icon_tint(Icons::Tools), t.color_text),
+        };
+        let icon = if out.icon.is_empty() { spec.icon.as_str() } else { out.icon.as_str() };
+        let key = format!("custom.{name}");
+        let mut piece = match (out.gauge, icon.is_empty()) {
+            (Some(value), _) => {
+                // A ring like the processor's, the icon inside it
+                let ring = t.icon + 6.0;
+                let font = Font::new(t.text).tnum();
+                let (tw, th) = if out.text.is_empty() { (0.0, 0.0) } else { self.text.measure(&out.text, font) };
+                let w = ring + if out.text.is_empty() { 0.0 } else { 6.0 + tw };
+                let h = ring.max(th);
+                let mut piece = Piece::new(key, w, h);
+                let c = ring / 2.0;
+                let accent = if out.state == State::Warn { t.warn } else { t.primary };
+                piece.prims.push(Prim::Ring { cx: c, cy: h / 2.0, r: c - 2.0, width: 3.0, value, color: accent });
+                if !icon.is_empty() {
+                    let inner = t.icon - 7.0;
+                    piece.prims.push(Prim::Icon { x: c - inner / 2.0, y: (h - inner) / 2.0, size: inner, name: icon.into(), color: tint });
+                }
+                if !out.text.is_empty() {
+                    piece.prims.push(Prim::Text { x: ring + 6.0, y: (h - th) / 2.0, text: out.text.clone(), font, color: words });
+                }
+                piece.glow = true;
+                piece.lift = true;
+                piece
+            }
+            (None, true) => {
+                let font = Font::new(t.text - 1.0).tnum();
+                let (tw, th) = self.text.measure(&out.text, font);
+                let mut piece = Piece::new(key, tw, th.max(t.icon));
+                piece.prims.push(Prim::Text { x: 0.0, y: (piece.h - th) / 2.0, text: out.text.clone(), font, color: words });
+                piece.glow = true;
+                piece.lift = true;
+                piece
+            }
+            (None, false) => self.icon_text(&key, icon, &out.text, tint, words),
+        };
+        let label = if out.tooltip.is_empty() { spec.label.trim() } else { out.tooltip.as_str() };
+        piece.label = (!label.is_empty()).then(|| label.to_string());
+        let act = |line: &str| (!line.trim().is_empty()).then(|| Action::Send(Command::ScriptAct(name.to_string(), line.to_string())));
+        piece.actions.left = act(&spec.left);
+        piece.actions.right = act(&spec.right);
+        piece.actions.middle = act(&spec.middle);
+        piece.actions.up = act(&spec.scroll_up);
+        piece.actions.down = act(&spec.scroll_down);
+        Module { pieces: vec![piece], spacing: 0.0 }
     }
 
 fn region(&mut self, names: &[String]) -> (Vec<(String, Module)>, f32) {

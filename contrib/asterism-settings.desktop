@@ -2,7 +2,7 @@
 Type=Application
 Name=Asterism Settings
 GenericName=Desktop Settings
-Comment=The look, bar, wallpaper, dock, pets and more of the Asterism shell
+Comment=The look, bar, wallpaper, dock and more of the Asterism shell
 Exec=asterism msg settings open
 Icon=asterism
 Terminal=false

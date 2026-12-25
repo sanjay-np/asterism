@@ -593,9 +593,6 @@ pub enum Request {
     Overview(Option<bool>),
     /// Arranging the desktop's widgets: start, finish, or (None) the other way.
     Widgets(Option<bool>),
-    /// Something for the pets: feed, play, yarn, bed, nobed, next, away, "N next", "N away" (N from
-    /// 1), add, "add ANIMAL[:COAT]".
-    Pet(String),
     /// The text in a region of the screen onto the clipboard.
     ScreenText,
     /// The day panel, open or closed (None toggles).
@@ -918,8 +915,6 @@ pub enum Command {
     /// first day (as last read or written) to the second. Done one after another, in order.
     DayLoad(std::path::PathBuf),
     DaySave(std::path::PathBuf, Box<crate::day::Day>, Box<crate::day::Day>),
-    /// The pet speaks: this sound, this take of it, this loud (0 to 1).
-    PetSound(crate::pet::Voice, u32, f32),
     /// List a folder's pictures, for the photo frame.
     ListPhotos(std::path::PathBuf),
     /// Count what's in the trash, or empty it (then count again).

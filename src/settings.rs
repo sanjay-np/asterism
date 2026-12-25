@@ -33,38 +33,15 @@ pub enum Control {
     /// over a card of its own.
     Section,
     Button(&'static str, Action),
-    /// Pictures to pick from, under the label, as many lines of them as they need.
-    Gallery(Vec<Tile>),
     /// The bar's three parts with their items in order, those left out, and the one picked to
     /// move; under the label, the row's whole width.
     /// `usual`: it's the arrangement the shell comes with.
     Arrange { parts: [Vec<String>; 3], hidden: Vec<String>, picked: Option<String>, usual: bool },
 }
 
-/// One picture in a gallery: a pet drawn as it is (an animal and its coat) or an icon, a name
-/// and a word under it; lit when it's the one chosen; what a click does, and a × when it can
-/// be taken away.
-pub struct Tile {
-    pub picture: Option<(crate::pet::Species, String)>,
-    pub icon: Option<&'static str>,
-    pub label: String,
-    pub sub: String,
-    pub on: bool,
-    pub action: Option<Action>,
-    pub remove: Option<Action>,
-}
-
-/// Which pet the Pets page shows (its place in the list), or the animals to add one from.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct PetPick {
-    pub selected: usize,
-    pub adding: bool,
-}
-
-/// What's picked on the pages that pick something: a pet, and the bar's item being moved.
+/// What's picked on the pages that pick something: the bar's item being moved.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pick {
-    pub pet: PetPick,
     pub bar: Option<String>,
     /// Arrange mode is on in the bar.
     pub arranging: bool,
@@ -363,16 +340,10 @@ fn choice(options: &[(&str, &str)], current: &str) -> Control {
     Control::Choice(list, at)
 }
 
-pub const PAGES: [&str; 11] = ["Look", "Bar", "Wallpaper", "Desktop", "Dock", "Pets", "Night light", "Power", "Notifications", "Weather", "Timers"];
-/// A gallery's pictures: their size, and the room between them.
-const TILE: (f32, f32) = (124.0, 140.0);
-const TILE_GAP: f32 = 10.0;
-
-/// The Pets page's place among them.
-pub const PETS_PAGE: usize = 5;
+pub const PAGES: [&str; 10] = ["Look", "Bar", "Wallpaper", "Desktop", "Dock", "Night light", "Power", "Notifications", "Weather", "Timers"];
 /// The Weather page: the forecast, and what falls on the screen.
-pub const WEATHER_PAGE: usize = 9;
-const PAGE_ICONS: [&str; 11] = ["picker", "layout", "image", "apps", "dock", "paw", "nightlight", "power", "bell", "cloud-sun", "timer"];
+pub const WEATHER_PAGE: usize = 8;
+const PAGE_ICONS: [&str; 10] = ["picker", "layout", "image", "apps", "dock", "nightlight", "power", "bell", "cloud-sun", "timer"];
 
 /// What a typed value says now, to start editing from.
 pub fn text_value(c: &Config, keys: &[String]) -> String {
@@ -495,98 +466,6 @@ fn dock_rows(c: &Config, model: &Model) -> Vec<Row> {
             (about, Control::Button("Pin", Action::DockPin(item.key.clone(), true)))
         };
         list.push(Row { keys: Vec::new(), label: item.name, about, control });
-    }
-    list
-}
-
-/// A coat's name as a label ("tabby" → "Tabby").
-fn title_case(name: &str) -> String {
-    let mut label = name.to_string();
-    if let Some(first) = label.get_mut(0..1) {
-        first.make_ascii_uppercase();
-    }
-    label
-}
-
-/// The Pets page: your pets as pictures of themselves (click one to change it, × to put it
-/// away, + to add one), then the one chosen (its animal, and its coats as pictures) or the
-/// animals to add, then what they all share.
-fn pet_rows(c: &Config, pick: &PetPick) -> Vec<Row> {
-    use crate::pet::Species;
-    let mut list = Vec::new();
-    let entries = c.pet.entries();
-    let keys = vec!["pet".to_string(), "pets".to_string()];
-    let with = |at: usize, entry: String| -> Value {
-        let mut next = entries.clone();
-        next[at] = entry;
-        Value::List(next)
-    };
-    // Those naming an animal there is, by their place in the list
-    let pets: Vec<(usize, Species, String)> = entries
-        .iter()
-        .enumerate()
-        .filter_map(|(i, e)| {
-            let (animal, coat) = crate::config::pet_entry(e);
-            Some((i, Species::from_name(&animal)?, coat))
-        })
-        .collect();
-    let adding = pick.adding || pets.is_empty();
-    let chosen = (!adding).then(|| pets.iter().find(|(i, ..)| *i == pick.selected).or(pets.first())).flatten().cloned();
-    let mut tiles: Vec<Tile> = pets
-        .iter()
-        .map(|(i, species, coat)| {
-            let names = crate::pet::draw::coats(*species);
-            let coat_name = names.iter().find(|n| n.eq_ignore_ascii_case(coat)).unwrap_or(&names[0]);
-            Tile {
-                picture: Some((*species, coat.clone())),
-                icon: None,
-                label: species.title().into(),
-                sub: title_case(coat_name),
-                on: chosen.as_ref().is_some_and(|(at, ..)| at == i),
-                action: Some(Action::SettingsPet(Some(*i))),
-                remove: Some(Action::PetAway(*i)),
-            }
-        })
-        .collect();
-    tiles.push(Tile { picture: None, icon: Some("add"), label: "Add a pet".into(), sub: if pets.is_empty() { "Pick an animal".into() } else { "As many as you like".into() }, on: adding, action: Some(Action::SettingsPet(None)), remove: None });
-    let about = if pets.is_empty() { "Companions roaming the screen above your windows" } else { "Click one to change it, × puts it away; they greet, chase and nap together" };
-    list.push(Row { keys: Vec::new(), label: "Your pets".into(), about: about.into(), control: Control::Gallery(tiles) });
-
-    match chosen {
-        None => {
-            // The animals, each in its own coat: a click adds one
-            let tiles = Species::ALL.iter().map(|s| Tile { picture: Some((*s, String::new())), icon: None, label: s.title().into(), sub: String::new(), on: false, action: Some(Action::PetAdd(s.name().into())), remove: None }).collect();
-            list.push(Row { keys: Vec::new(), label: "Add which animal?".into(), about: "Its coat can be changed after".into(), control: Control::Gallery(tiles) });
-        }
-        Some((at, species, coat)) => {
-            let animals: Vec<(String, Value)> = Species::ALL.iter().map(|s| (s.title().to_string(), with(at, s.name().to_string()))).collect();
-            let current = Species::ALL.iter().position(|s| *s == species);
-            list.push(Row { keys: keys.clone(), label: "Animal".into(), about: "Turns this one into another".into(), control: Control::Choice(animals, current) });
-            let names = crate::pet::draw::coats(species);
-            let current = names.iter().position(|n| n.eq_ignore_ascii_case(&coat)).unwrap_or(0);
-            let tiles = names
-                .iter()
-                .enumerate()
-                .map(|(n, name)| Tile {
-                    picture: Some((species, name.to_string())),
-                    icon: None,
-                    label: title_case(name),
-                    sub: String::new(),
-                    on: n == current,
-                    action: Some(Action::SetSetting(keys.clone(), with(at, format!("{}:{name}", species.name())))),
-                    remove: None,
-                })
-                .collect();
-            list.push(Row { keys: Vec::new(), label: "Coat".into(), about: "Its own colours, or the wallpaper's".into(), control: Control::Gallery(tiles) });
-        }
-    }
-    if !pets.is_empty() {
-        list.push(section("All of them", ""));
-        list.push(row(&["pet", "sounds"], "Sounds", "Meows, yips, chirps, roars and bleats now and then; purrs when petted", Control::Switch(c.pet.sounds)));
-        list.push(row(&["pet", "volume"], "Their volume", "", Control::Stepper { value: c.pet.volume as i64, min: 10, max: 100, step: 10, unit: "%" }));
-        list.push(row(&["pet", "size"], "Their size", "", Control::Stepper { value: c.pet.size as i64, min: 70, max: 140, step: 10, unit: "%" }));
-        let bed = c.pet.bed >= 0;
-        list.push(row(&[], "A bed", "Where they nap, and sleep while you're away", Control::Button(if bed { "Take it away" } else { "Put one down" }, Action::PetBed(!bed))));
     }
     list
 }
@@ -831,8 +710,7 @@ pub fn rows(page: usize, c: &Config, model: &Model, pick: &Pick) -> Vec<Row> {
             list
         }
         4 => dock_rows(c, model),
-        PETS_PAGE => pet_rows(c, &pick.pet),
-        6 => {
+        5 => {
             let n = &c.night_light;
             let mut list = vec![row(&["night_light", "mode"], "Night light", "Warmer colours: always, or from evening to morning", choice(&[("Off", "off"), ("On", "on"), ("Schedule", "schedule")], &n.mode))];
             if !n.mode.eq_ignore_ascii_case("off") {
@@ -845,8 +723,8 @@ pub fn rows(page: usize, c: &Config, model: &Model, pick: &Pick) -> Vec<Row> {
             }
             list
         }
-        7 => power_rows(c, model),
-        8 => {
+        6 => power_rows(c, model),
+        7 => {
             let mut list = vec![
                 section("Pop-ups", ""),
                 row(&["notifications", "timeout"], "They stay", "Seconds, when the app doesn't say", Control::Stepper { value: c.notifications.timeout as i64, min: 2, max: 30, step: 1, unit: "s" }),
@@ -968,8 +846,6 @@ pub struct Settings {
     pub max_scroll: f32,
     /// What's typed in the search field: the rows of every page that match, instead of a page.
     pub query: String,
-    /// The pet the Pets page shows, or its animals to add.
-    pub pet: PetPick,
     /// The bar's item picked to move (Bar › Arrangement).
     pub bar: Option<String>,
     /// Arrange mode is on in the bar (its button says Done).
@@ -1011,13 +887,13 @@ fn control_width(control: &Control, text: &mut Text, font: Font) -> f32 {
         Control::Section => 0.0,
         Control::Button(label, _) => pill(label, text),
         // Always under their label, the row's whole width
-        Control::Gallery(_) | Control::Arrange { .. } => f32::MAX,
+        Control::Arrange { .. } => f32::MAX,
     }
 }
 
 impl Settings {
     pub fn new() -> Self {
-        Self { page: 0, editing: None, scroll: 0.0, max_scroll: 0.0, query: String::new(), pet: PetPick::default(), bar: None, arranging: false }
+        Self { page: 0, editing: None, scroll: 0.0, max_scroll: 0.0, query: String::new(), bar: None, arranging: false }
     }
 
     /// The app's window: the pages down a sidebar, the page's rows on a card beside them.
@@ -1112,7 +988,7 @@ impl Settings {
         };
         let top = head_h + 4.0 - self.scroll;
         let mut y = top;
-        let pick = Pick { pet: self.pet, bar: self.bar.clone(), arranging: self.arranging };
+        let pick = Pick { bar: self.bar.clone(), arranging: self.arranging };
         let rows = if self.query.trim().is_empty() { rows(self.page, c, model, &pick) } else { search(&self.query, c, model, &pick) };
         if rows.is_empty() {
             let words = format!("Nothing here matches “{}”", self.query.trim());
@@ -1175,17 +1051,15 @@ impl Settings {
                 }
                 _ => Vec::new(),
             };
-            // A gallery: its pictures in as many lines as they need, under the label
-            let per_line = (((iw + TILE_GAP) / (TILE.0 + TILE_GAP)).floor() as usize).max(1);
-            let gallery_top = 14.0 + lh + if row.about.is_empty() { 0.0 } else { ah } + 14.0;
+            // Where what goes under a label starts
+            let under_top = 14.0 + lh + if row.about.is_empty() { 0.0 } else { ah } + 14.0;
             // The bar's arrangement, built once here for its height
             let arranged = match &row.control {
                 Control::Arrange { parts, hidden, picked, usual } => Some(arrange_pieces(parts, hidden, picked.as_deref(), *usual, t, text, iw)),
                 _ => None,
             };
             let row_h = match &row.control {
-                Control::Gallery(tiles) => gallery_top + tiles.len().div_ceil(per_line) as f32 * (TILE.1 + TILE_GAP) + 6.0,
-                Control::Arrange { .. } => gallery_top + arranged.as_ref().map_or(0.0, |(_, h)| *h) + 18.0,
+                Control::Arrange { .. } => under_top + arranged.as_ref().map_or(0.0, |(_, h)| *h) + 18.0,
                 _ if stacked => 104.0 + 40.0 * lines.len().saturating_sub(1) as f32,
                 _ => 66.0,
             };
@@ -1313,66 +1187,8 @@ impl Settings {
                 Control::Arrange { .. } => {
                     for mut piece in arranged.map(|(pieces, _)| pieces).unwrap_or_default() {
                         piece.x += ix;
-                        piece.y += y + gallery_top;
+                        piece.y += y + under_top;
                         pieces.push(piece);
-                    }
-                }
-                Control::Gallery(tiles) => {
-                    let (tw, th) = TILE;
-                    let name_font = Font::new(t.text - 1.0).weight(500);
-                    for (n, tile) in tiles.into_iter().enumerate() {
-                        let tx = ix + (n % per_line) as f32 * (tw + TILE_GAP);
-                        let ty = y + gallery_top + (n / per_line) as f32 * (th + TILE_GAP);
-                        let mut card = Piece::new(format!("set.tile.{r}.{n}"), tw, th);
-                        if tile.on {
-                            card.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: tw, h: th, radius: t.round(16.0), color: t.primary });
-                            card.prims.push(Prim::Rect { x: 2.0, y: 2.0, w: tw - 4.0, h: th - 4.0, radius: (t.round(16.0) - 2.0).max(0.0), color: t.secondary_container });
-                        } else {
-                            card.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: tw, h: th, radius: t.round(16.0), color: t.hairline() });
-                            card.prims.push(Prim::Rect { x: 1.0, y: 1.0, w: tw - 2.0, h: th - 2.0, radius: (t.round(16.0) - 1.0).max(0.0), color: t.surface });
-                        }
-                        if let Some(icon) = tile.icon {
-                            card.prims.push(Prim::Rect { x: (tw - 48.0) / 2.0, y: 26.0, w: 48.0, h: 48.0, radius: 24.0, color: if tile.on { t.primary } else { t.primary_container } });
-                            card.prims.push(Prim::Icon { x: (tw - 24.0) / 2.0, y: 38.0, size: 24.0, name: icon.into(), color: if tile.on { t.on_primary } else { t.on_primary_container } });
-                        }
-                        let ink = if tile.on { t.on_secondary_container } else { t.color_text };
-                        let label = crate::bar::Ctx::ellipsize_with(text, &tile.label, name_font, tw - 12.0);
-                        let (nw, nh) = text.measure(&label, name_font);
-                        let name_y = if tile.sub.is_empty() { th - nh - 14.0 } else { th - nh - ah - 12.0 };
-                        card.prims.push(Prim::Text { x: ((tw - nw) / 2.0).round(), y: name_y.round(), text: label, font: name_font, color: ink });
-                        if !tile.sub.is_empty() {
-                            let sub = crate::bar::Ctx::ellipsize_with(text, &tile.sub, about_font, tw - 12.0);
-                            let (sw, _) = text.measure(&sub, about_font);
-                            card.prims.push(Prim::Text { x: ((tw - sw) / 2.0).round(), y: (name_y + nh).round(), text: sub, font: about_font, color: if tile.on { ink.alpha(0.8) } else { t.color_soft } });
-                        }
-                        card.highlight = !tile.on;
-                        card.actions.left = tile.action;
-                        card.x = tx;
-                        card.y = ty;
-                        pieces.push(card);
-                        // The animal itself, sitting, its feet on the tile's floor
-                        if let Some((species, coat)) = &tile.picture {
-                            let k = 0.95;
-                            let mut picture = crate::pet::Pet::portrait(*species, coat, t);
-                            picture.key = format!("set.pic.{r}.{n}");
-                            picture.scale(k);
-                            picture.x = (tx + tw / 2.0 - crate::pet::FEET.0 * k - 8.0).round();
-                            picture.y = (ty + 90.0 - crate::pet::FEET.1 * k).round();
-                            pieces.push(picture);
-                        }
-                        if let Some(remove) = tile.remove {
-                            let size = 26.0;
-                            let mut x = Piece::new(format!("set.untile.{r}.{n}"), size, size);
-                            x.prims.push(Prim::Rect { x: 0.0, y: 0.0, w: size, h: size, radius: size / 2.0, color: t.outline_variant });
-                            x.prims.push(Prim::Rect { x: 1.0, y: 1.0, w: size - 2.0, h: size - 2.0, radius: size / 2.0 - 1.0, color: t.container_highest });
-                            x.prims.push(Prim::Icon { x: 6.0, y: 6.0, size: 14.0, name: "close".into(), color: t.color_text });
-                            x.label = Some("Put it away".into());
-                            x.highlight = true;
-                            x.actions.left = Some(remove);
-                            x.x = tx + tw - size - 6.0;
-                            x.y = ty + 6.0;
-                            pieces.push(x);
-                        }
                     }
                 }
             }
@@ -1434,9 +1250,9 @@ mod tests {
         let mut c = Config::default();
         // Night light off: only its switch; on a schedule: its hours too
         c.night_light.mode = "off".into();
-        assert_eq!(labels(&rows(6, &c, &model, &pick)), ["Night light"]);
+        assert_eq!(labels(&rows(5, &c, &model, &pick)), ["Night light"]);
         c.night_light.mode = "schedule".into();
-        let shown = labels(&rows(6, &c, &model, &pick));
+        let shown = labels(&rows(5, &c, &model, &pick));
         assert!(shown.contains(&"Warmth".to_string()) && shown.contains(&"From".to_string()), "{shown:?}");
         // Moving wallpapers off: none of their knobs
         c.wallpaper.live = false;

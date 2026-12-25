@@ -5,7 +5,7 @@
 //! a crowd of them after. From October 30 to dawn on November 1, jack-o'-lanterns glow in the
 //! drift and ghosts rise out of it and fade.
 //!
-//! The things here have their own colours (a fir is green, a pumpkin orange), like the pets' coats.
+//! The things here have their own colours (a fir is green, a pumpkin orange), not the scheme's.
 
 use super::paint::{Canvas, Ink, WHITE};
 use crate::transition::Chance;

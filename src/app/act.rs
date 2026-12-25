@@ -231,34 +231,6 @@ impl App {
             Action::EditWidgets(on) => self.edit_widgets(on),
             Action::WidgetAdd(kind) => self.show_widget(&kind, true),
             Action::WidgetRemove(kind) => self.show_widget(&kind, false),
-            Action::PetNext(slot) => self.pet_action(slot, true),
-            Action::PetAway(slot) => self.pet_action(slot, false),
-            Action::PetAdd(entry) => {
-                // The new one is the last; in Settings it's the one shown next
-                let at = self.config.pet.entries().len();
-                self.pet_add(&entry);
-                self.settings_pet(crate::settings::PetPick { selected: at, adding: false });
-            }
-            Action::SettingsPet(which) => {
-                let pick = match which {
-                    Some(selected) => crate::settings::PetPick { selected, adding: false },
-                    None => crate::settings::PetPick { selected: 0, adding: true },
-                };
-                self.settings_pet(pick);
-            }
-            Action::PetSettings(slot) => {
-                self.toggle_settings(Some(true));
-                if let Some(settings) = self.settings.as_mut() {
-                    settings.page = crate::settings::PETS_PAGE;
-                    settings.scroll = 0.0;
-                    settings.query.clear();
-                }
-                self.settings_pet(crate::settings::PetPick { selected: slot, adding: false });
-            }
-            Action::PetFeed => self.pet_feed(),
-            Action::PetPlay => self.pet_play(),
-            Action::PetYarn => self.pet_yarn(),
-            Action::PetBed(put) => self.pet_bed(put),
             Action::NextPhoto => {
                 self.photo_step += 1;
                 for desk in &mut self.desks {

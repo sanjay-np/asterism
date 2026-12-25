@@ -99,7 +99,6 @@ mod live;
 mod night;
 mod overview;
 mod peek;
-mod pet;
 mod power;
 mod shell;
 mod sky;
@@ -413,7 +412,7 @@ pub struct App {
     seat: Option<wl_seat::WlSeat>,
     pointer: Option<wl_pointer::WlPointer>,
     cursor: Option<WpCursorShapeDeviceV1>,
-    /// The pointer's own motion, for drags (a widget, the pet): the manager, and ours.
+    /// The pointer's own motion, for drags (a widget) and pushes on the dock's edge: the manager, and ours.
     relative_manager: smithay_client_toolkit::seat::relative_pointer::RelativePointerState,
     relative: Option<smithay_client_toolkit::reexports::protocols::wp::relative_pointer::zv1::client::zwp_relative_pointer_v1::ZwpRelativePointerV1>,
     cursor_shape: Option<Shape>,
@@ -474,9 +473,6 @@ pub struct App {
     song_generation: u64,
     /// When the shell started: songs already playing then aren't news.
     started: Instant,
-    /// The pet, its timer running, whether you've been away a minute (and the watch that
-    /// says so), and where the pointer was last seen on its output.
-    pets: Vec<pet::PetSurface>,
     /// The workspace card under a page dot, and the dot it's waiting on (workspace, bar, x).
     peek: Option<peek::Peek>,
     peek_wait: Option<(i64, usize, f32)>,
@@ -503,14 +499,6 @@ pub struct App {
     sky_over: bool,
     /// A left press on the wallpaper: where, and the pointer's way since (to throw from).
     sky_press: Option<sky::Press>,
-    pet_timer: bool,
-    pet_idle: bool,
-    pet_idle_watch: Option<smithay_client_toolkit::reexports::protocols::ext::idle_notify::v1::client::ext_idle_notification_v1::ExtIdleNotificationV1>,
-    pet_pointer: Option<((f32, f32), Instant)>,
-    /// The pet's bowl and ball, while they're out.
-    props: Vec<pet::Prop>,
-    /// When the props last moved on (they have their own clock).
-    props_stepped: Instant,
     /// The clipboard: the compositor's data-control, our device on the seat, the selection we
     /// offer (when one was chosen from the history), the picker, and where reads come back.
     clip_manager: Option<smithay_client_toolkit::reexports::protocols::ext::data_control::v1::client::ext_data_control_manager_v1::ExtDataControlManagerV1>,
@@ -639,14 +627,8 @@ impl App {
         if let Some(peek) = self.peek.as_mut().filter(|p| p.surf.is(wl)) {
             return Some(&mut peek.surf);
         }
-        if let Some(pet) = self.pets.iter_mut().find(|p| p.surf.is(wl)) {
-            return Some(&mut pet.surf);
-        }
         if let Some(sky) = self.skies.iter_mut().find(|s| s.surf.is(wl)) {
             return Some(&mut sky.surf);
-        }
-        if let Some(prop) = self.props.iter_mut().find(|p| p.surf.is(wl)) {
-            return Some(&mut prop.surf);
         }
         self.bars.iter_mut().find(|b| b.surf.is(wl)).map(|b| &mut b.surf)
     }
@@ -926,8 +908,6 @@ impl App {
         self.watch_clipboard();
         self.watch_spectrum();
         self.sync_sky();
-        // The pet, when it's wanted and not up yet (or its idle watch couldn't be made before
-        // the seat was known)
         if self.config.dock.enabled && self.panel_index(PanelKind::Dock).is_none() {
             self.sync_dock();
         }
@@ -936,10 +916,6 @@ impl App {
         if !self.model.day.loaded && !self.day_asked && self.config.layout.left.iter().chain(&self.config.layout.center).chain(&self.config.layout.right).any(|m| m == "day") {
             self.day_asked = true;
             self.send(Command::DayLoad(self.day_folder()));
-        }
-        let wanted = self.pets_wanted();
-        if wanted > 0 && (self.pets.len() < wanted || self.pet_idle_watch.is_none()) {
-            self.sync_pet();
         }
         let now = chrono::Local::now();
         let minute = now.format(if self.config.clock.seconds { "%H:%M:%S" } else { "%H:%M" }).to_string();
@@ -1033,7 +1009,6 @@ impl App {
             self.panels[index].surf.dirty = true;
         }
         self.send_app_colors();
-        self.sync_pet();
         self.sync_dock();
     }
 
@@ -1513,7 +1488,6 @@ pub fn run(config_path: PathBuf) -> anyhow::Result<()> {
         last_track: None,
         song_generation: 0,
         started: Instant::now(),
-        pets: Vec::new(),
         peek: None,
         peek_wait: None,
         dock: dock::DockState::default(),
@@ -1528,12 +1502,6 @@ pub fn run(config_path: PathBuf) -> anyhow::Result<()> {
         sky_last: None,
         sky_over: false,
         sky_press: None,
-        pet_timer: false,
-        pet_idle: false,
-        pet_idle_watch: None,
-        pet_pointer: None,
-        props: Vec::new(),
-        props_stepped: Instant::now(),
         clip_manager: clipboard::bind_clipboard(&globals, &qh),
         clip_device: None,
         clip_source: None,

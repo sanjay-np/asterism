@@ -930,9 +930,6 @@ impl App {
     /// A notification arrived (or was replaced): it pops up, unless it's quiet time.
     pub(super) fn toast(&mut self, id: u32) {
         let Some(n) = self.model.notifications.list.iter().find(|n| n.id == id) else { return };
-        for shown in &mut self.pets {
-            shown.pet.notice();
-        }
         if self.model.notifications.quiet && n.urgency < 2 {
             return;
         }
@@ -1171,25 +1168,6 @@ impl App {
             Request::Settings(open) => self.toggle_settings(open),
             Request::Overview(open) => self.toggle_overview(open),
             Request::Widgets(on) => self.edit_widgets(on),
-            Request::Pet(what) => match what.as_str() {
-                "feed" => self.pet_feed(),
-                "play" => self.pet_play(),
-                "yarn" => self.pet_yarn(),
-                "bed" => self.pet_bed(true),
-                "nobed" => self.pet_bed(false),
-                "next" => self.pet_action(0, true),
-                "away" => self.pet_action(0, false),
-                "add" => self.pet_add(""),
-                other => match other.split_once(' ') {
-                    Some(("add", entry)) => self.pet_add(entry),
-                    Some((n, what)) => {
-                        if let Ok(n) = n.parse::<usize>() {
-                            self.pet_action(n.saturating_sub(1), what == "next");
-                        }
-                    }
-                    None => {}
-                },
-            },
             Request::Record { audio } => self.send(if self.model.recording.is_some() { Command::RecordStop } else { Command::RecordStart { audio } }),
             Request::Control(open) => self.toggle_control(open),
             Request::Day(open) => self.toggle_day(open),
@@ -1480,15 +1458,10 @@ pub fn preview(what: &str, query: &str, theme: &Theme, painter: &mut Painter, mo
             if let Some(words) = query.strip_prefix("search:") {
                 settings.query = words.to_string();
             }
-            // "pets:N" shows the Nth pet (from 0), "pets:add" the animals to add
             // "bar:NAME" shows the Bar page with that item picked to move
             if let Some(item) = query.strip_prefix("bar:") {
                 settings.page = 1;
                 settings.bar = Some(item.to_string());
-            }
-            if let Some(which) = query.strip_prefix("pets:") {
-                settings.page = crate::settings::PETS_PAGE;
-                settings.pet = crate::settings::PetPick { selected: which.parse().unwrap_or(0), adding: which == "add" };
             }
             let pieces = settings.build(config, model, theme, &mut painter.text, w, h);
             (Surf::offscreen(w, h, scale), pieces, Some(theme.surface))
@@ -1668,31 +1641,6 @@ pub fn preview(what: &str, query: &str, theme: &Theme, painter: &mut Painter, mo
                 piece.y += m;
             }
             (Surf::offscreen(built.w + m * 2.0, built.h + m * 2.0, scale), pieces, None)
-        }
-        "pet" => {
-            // Every pose in a row, on the wallpaper's colours
-            // "cat" or "cat:ginger"; drawn in a grid, a few to a row; "…@snow": snowed on
-            let (query, snowed) = query.split_once('@').map_or((query, false), |(q, w)| (q, w == "snow"));
-            let (animal, coat) = query.split_once(':').unwrap_or((query, ""));
-            let species = crate::pet::Species::from_name(animal).unwrap_or(crate::pet::Species::Cat);
-            let coat = crate::pet::draw::coat(species, coat, theme);
-            let mut poses = crate::pet::Pet::poses(species);
-            if snowed {
-                for pet in &mut poses {
-                    pet.snowy = 0.85;
-                }
-            }
-            let (cell_w, cell_h, across) = (130.0, 110.0, 4);
-            let mut pieces = Vec::new();
-            for (i, pet) in poses.iter().enumerate() {
-                let mut piece = pet.draw(theme, &coat, 1.0, 0.0);
-                piece.key = format!("pet.{i}");
-                piece.x = (i % across) as f32 * cell_w - (crate::pet::W - cell_w) / 2.0;
-                piece.y = (i / across) as f32 * cell_h - (crate::pet::H - cell_h) + 4.0;
-                pieces.push(piece);
-            }
-            let rows = poses.len().div_ceil(across);
-            (Surf::offscreen(cell_w * across as f32, cell_h * rows as f32, scale), pieces, Some(theme.surface))
         }
         "song" => {
             let player = model.media.player()?.clone();

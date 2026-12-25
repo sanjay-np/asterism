@@ -63,11 +63,6 @@ impl OutputHandler for App {
         self.gammas.retain(|g| g.output != output);
         self.desks.retain(|d| d.output != output);
         self.skies.retain(|s| s.output != output);
-        // Gone with its screen; it comes back on another at the next tick
-        if self.pets.iter().any(|p| p.output == output) {
-            self.pets.retain(|p| p.output != output);
-            self.props.clear();
-        }
         if let Some(index) = self.bars.iter().position(|b| b.output == output) {
             let id = self.bars[index].surf.id;
             if self.popup.as_ref().is_some_and(|p| p.parent == id) {
@@ -81,12 +76,10 @@ impl OutputHandler for App {
 
 impl LayerShellHandler for App {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
-        self.pets.retain(|p| &p.layer != layer);
         self.skies.retain(|s| &s.layer != layer);
         if self.peek.as_ref().is_some_and(|p| &p.layer == layer) {
             self.peek = None;
         }
-        self.props.retain(|p| &p.layer != layer);
         self.panels.retain(|p| !p.is_layer(layer));
         self.fading.retain(|f| !f.panel.is_layer(layer));
         self.backdrops.retain(|b| &b.layer != layer);
@@ -120,9 +113,6 @@ impl LayerShellHandler for App {
             }
             return;
         }
-        if let Some(index) = self.pets.iter().position(|p| &p.layer == layer) {
-            return self.pet_configured(index);
-        }
         if let Some(index) = self.skies.iter().position(|s| &s.layer == layer) {
             let (w, h) = configure.new_size;
             return self.sky_configured(index, w, h);
@@ -141,9 +131,6 @@ impl LayerShellHandler for App {
         }
         if self.peek.as_ref().is_some_and(|p| &p.layer == layer) {
             return self.peek_configured();
-        }
-        if let Some(index) = self.props.iter().position(|p| &p.layer == layer) {
-            return self.prop_configured(index);
         }
         for desk in &mut self.desks {
             let Some(part) = desk.part_mut(layer) else { continue };

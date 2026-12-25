@@ -442,18 +442,6 @@ impl Painter {
                         pixmap.stroke_path(&path, &solid(*color), &stroke, t, None);
                     }
                 }
-                Prim::Shape { points, color } => {
-                    let mut path = PathBuilder::new();
-                    for (i, (x, y)) in points.iter().enumerate() {
-                        if i == 0 { path.move_to(*x, *y) } else { path.line_to(*x, *y) }
-                    }
-                    path.close();
-                    if points.len() > 2
-                        && let Some(path) = path.finish()
-                    {
-                        pixmap.fill_path(&path, &solid(*color), FillRule::Winding, t, None);
-                    }
-                }
                 Prim::Area { points, base, color } => {
                     if let (Some(first), Some(last)) = (points.first(), points.last()) {
                         let mut path = PathBuilder::new();

@@ -270,11 +270,16 @@ impl App {
     pub(super) fn watch_spectrum(&mut self) {
         let playing = self.model.media.player().is_some_and(|p| p.playing);
         let shown = !self.desks.is_empty() && self.config.widgets.show.iter().any(|k| k == "visualizer" || k == "edge");
-        let want = playing && (shown || self.panel_index(PanelKind::Song).is_some() || !self.pets.is_empty());
+        let want = playing && (shown || self.panel_index(PanelKind::Song).is_some());
         if want != self.spectrum_on {
             self.spectrum_on = want;
             self.send(Command::WatchSpectrum(want));
         }
+    }
+
+    /// An output's size, in logical pixels.
+    fn output_size(&self, output: &wl_output::WlOutput) -> (f32, f32) {
+        self.outputs.info(output).and_then(|i| i.logical_size).map_or((1920.0, 1080.0), |(w, h)| (w as f32, h as f32))
     }
 
     /// The desktop's widgets laid out on the whole output as before, then each drawn on its own
@@ -602,7 +607,6 @@ impl App {
             let at = ((drag.at.0 + dx).clamp(0.0, w), (drag.at.1 + dy).clamp(0.0, h));
             self.move_widget(at.0, at.1);
         }
-        self.pet_relative_motion(dx, dy);
         self.dock_push(dx, dy);
     }
 

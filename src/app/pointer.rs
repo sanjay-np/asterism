@@ -20,16 +20,10 @@ impl App {
         if self.catcher_pointer(event) {
             return;
         }
-        if let Some(index) = self.pets.iter().position(|p| p.surf.is(&event.surface)) {
-            return self.pet_pointer_event(index, event);
-        }
-        if let Some(index) = self.props.iter().position(|p| p.surf.is(&event.surface)) {
-            return self.prop_pointer_event(index, event);
-        }
         if self.dock_pointer(event) {
             return;
         }
-        // Where the pointer is, for the pet: on the desktop, its widgets or the bar
+        // Where the pointer is, for what falls: on the desktop, its widgets or the bar
         if matches!(event.kind, PointerEventKind::Motion { .. } | PointerEventKind::Enter { .. }) {
             let (x, y) = (event.position.0 as f32, event.position.1 as f32);
             let seen = if let Some(desk) = self.desks.iter().find(|d| d.has(&event.surface)) {
@@ -40,7 +34,6 @@ impl App {
                 self.bars.iter().find(|b| b.surf.is(&event.surface)).map(|b| (b.output.clone(), if self.theme.on_top { y } else { b.output_height - b.surf.h + y }))
             };
             if let Some((output, y)) = seen {
-                self.saw_pointer(&output, x, y);
                 self.sky_pointer(&output, x, y);
                 self.sky_over = true;
             }

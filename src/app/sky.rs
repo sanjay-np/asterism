@@ -11,7 +11,7 @@
 //! ones, since niri doesn't say where tiled ones are scrolled to), and the dock's card.
 
 use super::*;
-use crate::sky::{Held, Kept, Ledge, Sky, Walker, World};
+use crate::sky::{Held, Kept, Ledge, Sky, World};
 use smithay_client_toolkit::shm::slot::Buffer;
 
 pub(super) struct SkySurface {
@@ -273,17 +273,6 @@ impl App {
         (ledges, workspace.map(|ws| ws.id))
     }
 
-    /// The pets on this screen as the sky sees them.
-    fn sky_walkers(&self, output: &wl_output::WlOutput) -> Vec<Walker> {
-        let size = self.config.pet.size.clamp(70, 140) as f32 / 100.0;
-        self.pets
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| &p.output == output)
-            .map(|(i, p)| Walker { key: i, x: p.pet.x, y: p.pet.y, vx: p.pet.motion(), size: size * p.pet.species.scale() })
-            .collect()
-    }
-
     /// The real wind, in logical pixels a second, when what falls follows the weather.
     fn sky_wind(&self) -> Option<f32> {
         let w = &self.model.weather;
@@ -306,26 +295,19 @@ impl App {
             return Some(Duration::from_secs(1));
         }
         let mut next: Option<f32> = None;
-        let mut hits = Vec::new();
         for index in 0..self.skies.len() {
-            let wait = self.draw_sky(index, frame, &mut hits);
+            let wait = self.draw_sky(index, frame);
             next = match (next, wait) {
                 (Some(a), Some(b)) => Some(a.min(b)),
                 (a, b) => a.or(b),
             };
-        }
-        // Pets a snowball hit jump and complain (and shake it off)
-        for key in hits {
-            if let Some(shown) = self.pets.get_mut(key) {
-                shown.pet.hit();
-            }
         }
         // Nothing moving anywhere: look again in a while (the config or the weather may change)
         Some(Duration::from_secs_f32(next.unwrap_or(1.0).clamp(0.008, 2.0)))
     }
 
     /// Steps and draws one sky, if its last frame has been shown; how soon it wants another.
-    fn draw_sky(&mut self, index: usize, frame: f32, hits: &mut Vec<usize>) -> Option<f32> {
+    fn draw_sky(&mut self, index: usize, frame: f32) -> Option<f32> {
         let s = &self.skies[index];
         if !s.surf.configured {
             return Some(0.1);
@@ -355,7 +337,6 @@ impl App {
             melt: sky.melt,
             season: crate::sky::season::season(&sky.season, now),
             now,
-            walkers: self.sky_walkers(&s.output),
         };
         let opacity = sky.opacity.clamp(10, 100) as f32 / 100.0;
         let scale = s.surf.scale();
@@ -394,7 +375,6 @@ impl App {
         *shown_ws = workspace;
         sky.set_ledges(&world.ledges, quietly);
         sky.step(dt, &world);
-        hits.extend(sky.take_hits());
         let (buffer, held) = &mut frames[chosen];
         let Some(bytes) = buffer.canvas(pool) else { return Some(frame) };
         let changed = sky.paint(bytes, size, scale, opacity, &world, kept, held, shown);

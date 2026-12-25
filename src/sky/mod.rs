@@ -8,7 +8,7 @@
 //!
 //! Pure: `Sky::step` moves it on and `Sky::draw` paints it; the app (`app/sky.rs`) gives it
 //! the screen as it is each frame. What falls has its own colours (snow is white, leaves are
-//! russet), like the pets' coats.
+//! russet), not the scheme's.
 
 pub mod paint;
 pub mod season;
@@ -100,19 +100,6 @@ pub struct World {
     pub melt: bool,
     pub season: Option<Season>,
     pub now: chrono::NaiveDateTime,
-    /// The pets on this screen: they leave tracks, and snowballs hit them.
-    pub walkers: Vec<Walker>,
-}
-
-/// A pet, as the sky sees it: where its feet are, how fast it's going (signed), how big it is
-/// (1 a cat), and which it is (`key`, handed back when a snowball hits it).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Walker {
-    pub key: usize,
-    pub x: f32,
-    pub y: f32,
-    pub vx: f32,
-    pub size: f32,
 }
 
 /// The width of a drift's column.
@@ -290,10 +277,6 @@ pub struct Sky {
     look: (u8, i32, i32, i32),
     /// The storm's strength this frame (`World::amount`): past 1 the gusts grow.
     storm: f32,
-    /// Pets a snowball hit since the app last asked (`take_hits`).
-    hits: Vec<usize>,
-    /// A pet walked through what lies: it's drawn again sooner, so its tracks keep up.
-    trod: bool,
 }
 
 /// What's kept from frame to frame for painting: the still parts, drawn in bands.
@@ -341,7 +324,7 @@ const WILTED: Ink = Ink::rgb(160, 118, 92);
 impl Sky {
     pub fn new(mut chance: Chance) -> Self {
         let scene_chance = Chance::new(chance.next());
-        Self { motes: Vec::new(), ground: Pile::new(GROUND, 0.0, 0.0, 1.0), ledges: Vec::new(), time: 0.0, chance, due: 0.0, size: (0.0, 0.0), last: None, pointer: None, scene: Scene::new(scene_chance), wind: 0.0, version: 0, stirred: false, urgent: false, since: 0.0, look: (0, 0, 0, 0), storm: 0.5, hits: Vec::new(), trod: false }
+        Self { motes: Vec::new(), ground: Pile::new(GROUND, 0.0, 0.0, 1.0), ledges: Vec::new(), time: 0.0, chance, due: 0.0, size: (0.0, 0.0), last: None, pointer: None, scene: Scene::new(scene_chance), wind: 0.0, version: 0, stirred: false, urgent: false, since: 0.0, look: (0, 0, 0, 0), storm: 0.5 }
     }
 
     /// Anything to show, now or soon.
@@ -490,7 +473,6 @@ impl Sky {
                 }
             }
         }
-        self.trample(dt, world);
         self.pointer = world.pointer;
         self.scene.season = world.season;
         let around = self.around(world);
@@ -502,7 +484,7 @@ impl Sky {
             self.urgent = true;
         }
         self.since += dt;
-        let due = if self.trod { 0.25 } else if world.falling.is_some() { 0.5 } else { 2.0 };
+        let due = if world.falling.is_some() { 0.5 } else { 2.0 };
         if self.urgent || (self.stirred && self.since >= due) {
             self.version += 1;
             let version = self.version;
@@ -512,7 +494,6 @@ impl Sky {
             self.since = 0.0;
             self.stirred = false;
             self.urgent = false;
-            self.trod = false;
         }
     }
 
@@ -575,8 +556,6 @@ impl Sky {
         let t = self.time;
         let mut landed: Vec<(usize, Option<usize>, f32, f32)> = Vec::new();
         let mut caught = 0;
-        let walkers = &world.walkers;
-        let mut hit: Vec<(usize, usize)> = Vec::new();
         for (index, m) in self.motes.iter_mut().enumerate() {
             if m.push != (0.0, 0.0) {
                 m.x += m.push.0 * dt;
@@ -626,11 +605,6 @@ impl Sky {
                     m.x += m.vx * dt;
                     m.y += m.vy * dt;
                     m.angle += m.spin * dt;
-                    // A pet in its way
-                    if let Some(w) = walkers.iter().find(|w| (m.x - w.x).abs() < 20.0 * w.size && m.y > w.y - 42.0 * w.size && m.y < w.y + 2.0) {
-                        hit.push((index, w.key));
-                        continue;
-                    }
                     // Off the sides: gone
                     if m.x < -40.0 || m.x > w + 40.0 {
                         m.life = -1.0;
@@ -673,24 +647,10 @@ impl Sky {
         for _ in 0..caught {
             self.scene.caught();
         }
-        // A snowball that hit a pet bursts on it (it can't land as well)
-        landed.retain(|l| !hit.iter().any(|h| h.0 == l.0));
         // (Taken out from the end, so the places of those still to come don't change)
-        enum Ends {
-            Lands(Option<usize>, f32),
-            Hits(usize),
-        }
-        let mut order: Vec<(usize, Ends)> = landed.iter().map(|&(i, pile, x, _)| (i, Ends::Lands(pile, x))).chain(hit.iter().map(|&(i, key)| (i, Ends::Hits(key)))).collect();
-        order.sort_by_key(|o| std::cmp::Reverse(o.0));
-        for (index, end) in order {
+        for (index, pile, x, _) in landed.into_iter().rev() {
             let m = self.motes.swap_remove(index);
-            match end {
-                Ends::Lands(pile, x) => self.land(m, pile, x, world),
-                Ends::Hits(key) => {
-                    self.burst(m.x, m.y, 12, 1.0);
-                    self.hits.push(key);
-                }
-            }
+            self.land(m, pile, x, world);
         }
         self.motes.retain(|m| m.life >= 0.0 && m.y < h + 60.0 && m.x > -w * 0.7 - 60.0 && m.x < w * 1.7 + 60.0 && !(matches!(m.what, What::Powder | What::Splash) && m.life <= 0.0));
     }
@@ -907,115 +867,6 @@ impl Sky {
             }
             _ => self.puff(x, y),
         }
-    }
-
-    /// Pets walking through what lies: snow pressed down under their feet and pushed aside,
-    /// powder kicked up running; leaves rustled up now and then.
-    fn trample(&mut self, dt: f32, world: &World) {
-        for w in &world.walkers {
-            let pile = &mut self.ground;
-            if w.x < pile.x || w.x >= pile.x + pile.w {
-                continue;
-            }
-            let top = pile.y - pile.height(w.x);
-            // In it or on it, not up in the air
-            if w.y < top - 6.0 {
-                continue;
-            }
-            let speed = w.vx.abs();
-            if speed < 6.0 {
-                continue;
-            }
-            let reach = 11.0 * w.size;
-            let press = (dt * speed * 0.05).min(0.6);
-            let mut moved = 0.0;
-            for (i, h) in pile.cols.iter_mut().enumerate() {
-                let x = pile.x + i as f32 * STEP;
-                let d = (x - w.x).abs();
-                // Pressed down to about a third: the tracks of something that walked through
-                if d < reach && *h > 1.0 {
-                    let take = (*h * press * (1.0 - d / reach)).min(*h - 1.0);
-                    *h -= take;
-                    moved += take;
-                }
-            }
-            if moved > 0.0 {
-                let side = w.vx.signum();
-                pile.add(w.x - side * (reach + 3.0), moved * 0.3, 64.0);
-                pile.add(w.x + side * (reach + 3.0), moved * 0.3, 64.0);
-                self.stirred = true;
-                self.trod = true;
-            }
-            // Running: snow kicked up behind, leaves sent flying
-            if speed > 100.0 && self.chance.unit() < dt * 12.0 {
-                let behind = w.x - w.vx.signum() * 12.0 * w.size;
-                let deep = self.ground.height(behind) > 2.0;
-                if deep {
-                    let y = self.ground.y - self.ground.height(behind);
-                    for _ in 0..3 {
-                        let (vx, vy) = (-w.vx * (0.2 + 0.3 * self.chance.unit()), -(60.0 + self.chance.unit() * 110.0));
-                        self.motes.push(Mote { what: What::Powder, x: behind, y, vx, vy, size: 0.8 + self.chance.unit() * 1.2, depth: 1.0, phase: 0.0, angle: 0.0, spin: 0.0, turn: 0.0, hue: 0, life: 0.5 + self.chance.unit() * 0.5, push: (0.0, 0.0) });
-                    }
-                }
-                if self.ground.rests.iter().any(|r| (r.x - behind).abs() < 14.0) && self.chance.unit() < 0.5 {
-                    let y = self.ground.y - self.ground.height(behind);
-                    self.sweep((behind, y), (-w.vx * 0.6, -200.0));
-                    self.urgent = true;
-                }
-            }
-        }
-    }
-
-    /// How deep what lies on the ground is at x (a pet stands on it).
-    pub fn ground_at(&self, x: f32) -> f32 {
-        if x < self.ground.x || x >= self.ground.x + self.ground.w {
-            return 0.0;
-        }
-        self.ground.height(x)
-    }
-
-    /// Something falling low enough near x for a pet standing at `floor` to leap at: a leaf, a
-    /// petal, a big near flake; the nearest.
-    pub fn prey(&self, x: f32, floor: f32, reach: f32) -> Option<(f32, f32)> {
-        self.motes
-            .iter()
-            .filter(|m| match m.what {
-                What::Fall(Kind::Leaves | Kind::Petals) => true,
-                What::Fall(Kind::Snow) => m.depth > 0.7,
-                _ => false,
-            })
-            .filter(|m| (m.x - x).abs() < reach && m.y > floor - 75.0 && m.y < floor - 12.0)
-            .min_by(|a, b| (a.x - x).abs().total_cmp(&(b.x - x).abs()))
-            .map(|m| (m.x, m.y))
-    }
-
-    /// A pet's snap at (x, y): what falls there is caught (gone). Says whether it got one.
-    pub fn catch(&mut self, x: f32, y: f32) -> bool {
-        let near = self.motes.iter().enumerate().filter(|(_, m)| matches!(m.what, What::Fall(k) if k != Kind::Rain)).map(|(i, m)| (i, (m.x - x).hypot(m.y - y))).filter(|(_, d)| *d < 26.0).min_by(|a, b| a.1.total_cmp(&b.1));
-        match near {
-            Some((i, _)) => {
-                self.motes.swap_remove(i);
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// A pet shaking itself off at (x, y): snow as powder, rain as drops (`amount` 0 to 1).
-    pub fn spray(&mut self, x: f32, y: f32, water: bool, amount: f32) {
-        let n = (6.0 + 22.0 * amount.clamp(0.0, 1.0)) as usize;
-        for _ in 0..n {
-            let a = self.chance.unit() * std::f32::consts::PI;
-            let speed = 70.0 + self.chance.unit() * 140.0;
-            let (vx, vy) = (a.cos() * speed, -a.sin() * speed * 0.8);
-            let (what, life, size) = if water { (What::Splash, 0.4 + self.chance.unit() * 0.25, 1.0) } else { (What::Powder, 0.6 + self.chance.unit() * 0.6, 0.9 + self.chance.unit() * 1.1) };
-            self.motes.push(Mote { what, x: x + (self.chance.unit() - 0.5) * 24.0, y: y + (self.chance.unit() - 0.5) * 10.0, vx, vy, size, depth: 1.0, phase: 0.0, angle: 0.0, spin: 0.0, turn: 0.0, hue: 0, life, push: (0.0, 0.0) });
-        }
-    }
-
-    /// The pets snowballs have hit since last asked.
-    pub fn take_hits(&mut self) -> Vec<usize> {
-        std::mem::take(&mut self.hits)
     }
 
     /// The pointer moving through a pile throws it up and aside; says whether anything moved.
@@ -1279,7 +1130,7 @@ fn draw_pile(c: &mut Canvas, pile: &Pile, version: u64, still: bool) {
 pub fn preview(kind: Option<Kind>, season: Option<Season>, seconds: f32, size: (f32, f32), floor: f32, now: chrono::NaiveDateTime) -> (Sky, World) {
     let mut sky = Sky::new(Chance::new(11));
     let ledge = Ledge { key: 7, x: size.0 * 0.38, y: size.1 * 0.42, w: size.0 * 0.24 };
-    let world = |pointer| World { size, floor, ledges: vec![ledge], falling: kind.map(|k| (k, 1.0)), amount: 0.5, wind: None, pointer, settle: true, melt: true, season, now, walkers: Vec::new() };
+    let world = |pointer| World { size, floor, ledges: vec![ledge], falling: kind.map(|k| (k, 1.0)), amount: 0.5, wind: None, pointer, settle: true, melt: true, season, now };
     let frames = (seconds * 15.0) as usize;
     let fast = World { amount: 1.0, ..world(None) };
     for f in 0..frames {
@@ -1302,7 +1153,7 @@ mod tests {
     }
 
     fn world(kind: Option<Kind>, ledges: Vec<Ledge>) -> World {
-        World { size: (800.0, 600.0), floor: 600.0, ledges, falling: kind.map(|k| (k, 1.0)), amount: 0.5, wind: Some(0.0), pointer: None, settle: true, melt: false, season: None, now: now(), walkers: Vec::new() }
+        World { size: (800.0, 600.0), floor: 600.0, ledges, falling: kind.map(|k| (k, 1.0)), amount: 0.5, wind: Some(0.0), pointer: None, settle: true, melt: false, season: None, now: now() }
     }
 
     fn run(sky: &mut Sky, w: &World, seconds: f32) {
@@ -1519,59 +1370,6 @@ worst.push(screen.iter().zip(&whole).map(|(a, b)| a.abs_diff(*b)).max().unwrap_o
     }
 
     #[test]
-    fn a_snowball_hits_a_pet_in_its_way() {
-        let mut sky = Sky::new(Chance::new(5));
-        let walker = Walker { key: 3, x: 500.0, y: 600.0, vx: 0.0, size: 1.0 };
-        let w = World { walkers: vec![walker], ..world(Some(Kind::Snow), vec![]) };
-        sky.step(0.03, &w);
-        sky.throw(200.0, 560.0, (900.0, -100.0), Some(Kind::Snow));
-        let mut hits = Vec::new();
-        for _ in 0..30 {
-            sky.step(1.0 / 30.0, &w);
-            hits.extend(sky.take_hits());
-        }
-        assert_eq!(hits, [3]);
-    }
-
-    #[test]
-    fn a_pet_leaves_tracks_in_the_snow() {
-        let mut sky = Sky::new(Chance::new(6));
-        let w = world(Some(Kind::Snow), vec![]);
-        run(&mut sky, &w, 240.0);
-        let before = sky.ground_at(400.0);
-        assert!(before > 4.0, "{before}");
-        let lying = sky.ground.snow();
-        for f in 0..60 {
-            let walker = Walker { key: 0, x: 300.0 + f as f32 * 3.4, y: 600.0 - sky.ground_at(300.0 + f as f32 * 3.4), vx: 100.0, size: 1.0 };
-            sky.step(1.0 / 30.0, &World { falling: None, walkers: vec![walker], ..world(Some(Kind::Snow), vec![]) });
-        }
-        assert!(sky.ground_at(400.0) < before * 0.8, "{} after {before}", sky.ground_at(400.0));
-        // Pressed and pushed aside, not lost (beyond the little that melts or is kicked up)
-        assert!(sky.ground.snow() > lying * 0.85);
-    }
-
-    #[test]
-    fn pets_can_leap_at_what_falls_low_and_catch_it() {
-        let mut sky = Sky::new(Chance::new(7));
-        let w = world(Some(Kind::Leaves), vec![]);
-        run(&mut sky, &w, 30.0);
-        let mut found = None;
-        for _ in 0..900 {
-            sky.step(1.0 / 30.0, &w);
-            found = (0..800).step_by(40).find_map(|x| sky.prey(x as f32, 600.0, 130.0));
-            if found.is_some() {
-                break;
-            }
-        }
-        let (x, y) = found.expect("a leaf low somewhere");
-        assert!(y > 600.0 - 75.0 && y < 600.0 - 12.0);
-        let n = sky.motes.len();
-        assert!(sky.catch(x + 5.0, y - 5.0));
-        assert_eq!(sky.motes.len(), n - 1);
-        assert!(!sky.catch(-500.0, -500.0));
-    }
-
-    #[test]
     fn a_storm_has_more_in_the_air() {
         let mut light = Sky::new(Chance::new(8));
         let mut storm = Sky::new(Chance::new(8));
@@ -1593,11 +1391,10 @@ worst.push(screen.iter().zip(&whole).map(|(a, b)| a.abs_diff(*b)).max().unwrap_o
     #[test]
     #[ignore]
     fn frame_cost() {
-        // (The last two: a blizzard at 300 %, and the same with two pets walking through it)
-        let pets = vec![Walker { key: 0, x: 600.0, y: 1190.0, vx: 60.0, size: 1.0 }, Walker { key: 1, x: 1300.0, y: 1190.0, vx: -160.0, size: 1.25 }];
-        for (kind, season, amount, walkers) in [(Kind::Snow, Some(Season::NewYear), 0.5, vec![]), (Kind::Snow, None, 0.5, vec![]), (Kind::Rain, None, 0.5, vec![]), (Kind::Leaves, Some(Season::Halloween), 0.5, vec![]), (Kind::Petals, None, 0.5, vec![]), (Kind::Snow, None, 3.0, vec![]), (Kind::Snow, None, 3.0, pets)] {
+        // (The last: a blizzard at 300 %)
+        for (kind, season, amount) in [(Kind::Snow, Some(Season::NewYear), 0.5), (Kind::Snow, None, 0.5), (Kind::Rain, None, 0.5), (Kind::Leaves, Some(Season::Halloween), 0.5), (Kind::Petals, None, 0.5), (Kind::Snow, None, 3.0)] {
             let (mut sky, world) = preview(Some(kind), season, 400.0, (1920.0, 1200.0), 1200.0, now());
-            let world = World { amount, walkers, ..world };
+            let world = World { amount, ..world };
             // A storm's air takes a while to fill
             for _ in 0..if amount > 1.0 { 1200 } else { 0 } {
                 sky.step(1.0 / 30.0, &world);

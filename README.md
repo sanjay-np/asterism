@@ -35,7 +35,7 @@ tiny-skia, and uses no GTK, Qt or QML.
 ## Contents
 
 - [Getting started](#getting-started)
-- **Features:** [Highlights](#highlights) · [Look and feel](#look-and-feel) · [The bar](#the-bar) · [Control centre](#control-centre) · [Your day](#your-day) · [Launcher](#launcher) · [Dock](#dock) · [Window overview](#window-overview) · [The desktop](#the-desktop) · [Pets](#pets) · [Notifications](#notifications) · [Settings](#settings) · [Dashboard](#dashboard) · [Clipboard and shortcuts](#clipboard-and-shortcuts) · [Timers and weather](#timers-and-weather) · [Security and devices](#security-and-devices) · [Power](#power) · [Screenshots and recording](#screenshots-and-recording)
+- **Features:** [Highlights](#highlights) · [Look and feel](#look-and-feel) · [The bar](#the-bar) · [Control centre](#control-centre) · [Your day](#your-day) · [Launcher](#launcher) · [Dock](#dock) · [Window overview](#window-overview) · [The desktop](#the-desktop) · [Notifications](#notifications) · [Settings](#settings) · [Dashboard](#dashboard) · [Clipboard and shortcuts](#clipboard-and-shortcuts) · [Timers and weather](#timers-and-weather) · [Security and devices](#security-and-devices) · [Power](#power) · [Screenshots and recording](#screenshots-and-recording)
 - **Reference:** [Keybindings](#keybindings) · [Configuration](#configuration) · [Commands](#commands) · [Requirements](#requirements) · [Your data](#your-data) · [Performance](#performance)
 - **Help:** [Troubleshooting](#troubleshooting) · [Known limits](#known-limits) · [Contributing](#contributing) · [Credits and licence](#credits-and-licence)
 
@@ -141,7 +141,6 @@ and keybindings.
 | **A living desktop** | A searchable wallpaper picker, animated transitions, video and GIF wallpapers, widgets you place and size by hand, a music visualizer |
 | **The serious parts** | A lock screen with fingerprint, a polkit agent, Wi-Fi password prompts, Bluetooth pairing, a notification daemon, power management |
 | **Know what's watching** | A privacy pill while an app uses your microphone, a camera or your screen |
-| **A little life** | Optional pets (cats, foxes, birds, pandas, tigers, lions) that live on the screen and react to you |
 | **Scriptable** | Every panel and action through `asterism msg …` |
 
 ## Look and feel
@@ -385,31 +384,6 @@ to see-through, with an outline and frosted glass if you like.
   stands in the snow with fireworks far off; at Halloween, lanterns and ghosts. Settings →
   Weather → Weather on the screen, or `asterism msg sky snow`.
 
-## Pets
-
-Optional companions that live on the screen above your windows, as many as you like: a **cat**,
-**fox**, **bird**, **panda**, **tiger** or **lion**, each in real coats or the wallpaper's
-colours.
-
-<p align="center">
-  <img src="screenshots/readme/pet-fox.png" alt="The red fox in every pose" width="49%">
-  <img src="screenshots/readme/pet-cat.png" alt="The tabby cat in every pose" width="49%">
-  <img src="screenshots/readme/pet-bird.png" alt="The sparrow in every pose" width="49%">
-  <img src="screenshots/readme/pet-panda.png" alt="The giant panda in every pose" width="49%">
-  <img src="screenshots/readme/pet-tiger.png" alt="The Bengal tiger in every pose" width="49%">
-  <img src="screenshots/readme/pet-lion.png" alt="The lion in every pose" width="49%">
-</p>
-
-They nap when tired, ask to be fed, chase the pointer and pounce, sway to music, sleep while
-you're away, and keep each other company. **Click** one to stroke it, **drag** it to pick it up,
-and **right-click** it to feed it, play with a ball or yarn, give it a bed, or put it away. They
-speak now and then with synthesized voices (never in do not disturb or while locked).
-With weather on the screen they walk on the drift and leave tracks, get snowed on and shake
-it off, leap at falling leaves and flakes, and (cats, lions and birds) hunker down in the rain;
-a snowball makes them jump.
-
-Choose them in Settings → Pets, or with `[pet] pets = ["cat:ginger", "panda"]`.
-
 ## Notifications
 
 Asterism is your **notification daemon** unless another one is running. Pop-ups show pictures
@@ -428,7 +402,7 @@ level for volume, brightness and keyboard-layout changes, whatever made them.
 
 The gear in the bar, the control centre's Settings tile, or `asterism msg settings`. An
 ordinary window with pages for Look (which also picks the language: English or French, for the
-bar, its menus, the launcher, notifications and the lock screen; Settings itself is English), Bar, Wallpaper, Desktop, Dock, Pets, Night light, Power,
+bar, its menus, the launcher, notifications and the lock screen; Settings itself is English), Bar, Wallpaper, Desktop, Dock, Night light, Power,
 Notifications, Weather and Timers; type anywhere to search them all. Changes are written to
 `config.toml` at once, keeping your comments. Its app id is `asterism-settings`, for window
 rules.
@@ -552,7 +526,7 @@ seconds, with no restart; an option you leave out keeps its default.
 | `[launcher]` · `[weather]` · `[timers]` | Terminal and search engine; place and units; focus lengths |
 | `[lock]` · `[power]` | Idle time, lock before sleep, fingerprint; dim, screens off, sleep, the lid and the power button |
 | `[night_light]` | Schedule and warmth |
-| `[widgets]` · `[day]` · `[pet]` | Desktop widgets and their look; the to-do folder; the pets |
+| `[widgets]` · `[day]` | Desktop widgets and their look; the to-do folder |
 | `[sky]` | What falls on the screen, its intensity, over or behind windows, settling and melting, the season |
 | `[dock]` | Pinned apps, edge, hiding, size and look |
 | `[blur]` | Frosted glass behind each kind of surface |
@@ -604,7 +578,6 @@ pinned = ["firefox", "kitty", "org.gnome.Nautilus"]   # desktop file ids, in ord
 | `lock` · `power button` | Lock the screen · do what `[power] button` says |
 | `screenshot [region\|screen\|window]` · `screen-text` · `record [audio]` | Capture · copy text from a region · start or stop recording |
 | `timer MINUTES` · `timer pause\|cancel` · `focus` · `stopwatch [lap\|reset]` | Timers |
-| `pet feed\|play\|yarn\|bed\|nobed` · `pet add [ANIMAL[:COAT]]` · `pet [N] next\|away` | The pets and their things |
 | `module NAME` | Run one of your own bar items again now |
 | `reload` · `ping` | Read the config again · check the shell is running |
 
@@ -626,7 +599,7 @@ pinned = ["firefox", "kitty", "org.gnome.Nautilus"]   # desktop file ids, in ord
 | Lock screen · fingerprint | `unix_chkpwd` (Linux-PAM) · fprintd |
 | Weather, lyrics, album covers | `curl` |
 | Copying from the launcher | `wl-copy` |
-| Music visualizer · pet sounds | `parec` or `pw-record` · `pw-play` or `paplay` |
+| Music visualizer | `parec` or `pw-record` |
 | Recording · Hyprland screenshots · text capture | `wf-recorder` · `grim`, `slurp` · plus `tesseract` |
 | Kanji workspaces · emoji | a CJK font · a colour emoji font |
 | Video wallpapers | `ffmpeg` |
@@ -656,7 +629,6 @@ Measured on a 1920×1200 laptop:
 |---|---|
 | Memory | ~27 MB resident, ~19 MB of it the program and its fonts (shared) |
 | CPU at rest | ~0.3 % of one core |
-| Pets | about 0.5 % of a core for each one moving, much less sitting or asleep |
 | Snow on the screen | by what a frame costs: about 1.5 % of a core at 30 frames a second (3 % with the fir), rain and leaves about 5 %; nothing while hidden |
 | Video wallpaper | a 1080p video at 30 fps: about ⅓ of a core in `ffmpeg` at 75 % sharpness, ⅔ at 100 %; nothing while paused |
 
@@ -694,7 +666,7 @@ Hyprland use layer rules. Solid widgets hide it: lower their background in Setti
 - Live wallpapers are drawn by the processor, so a video costs more than in a GPU player.
 - On niri, workspaces beyond those in use all lead to niri's one empty workspace.
 - The privacy pill sees cameras opened by your own processes; on Hyprland it can't stop a share.
-- Pets see the pointer only over the shell's own surfaces. The dock lives on one screen.
+- The dock lives on one screen.
 - Snow settles on floating windows only on niri, which doesn't say where tiled ones are
   scrolled to; the pointer sweeps drifts only over the wallpaper and the bar.
 

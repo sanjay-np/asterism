@@ -48,7 +48,7 @@ right = ["tools", "tray", "status"]
 # percentage draws a ring round the icon). An empty line hides the item. Words may hold any
 # glyph your fonts have (Nerd Font icons, emoji); `icon` is one of the shell's own: add, apps,
 # battery-full, bell, bluetooth, calendar, camera, checklist, cloud, coffee, cpu, down, energy,
-# gear-six, image, keyboard, lock, moon, music, paw, phone, power, ram, refresh, search, sliders,
+# gear-six, image, keyboard, lock, moon, music, phone, power, ram, refresh, search, sliders,
 # speed, sun, thermometer, timer, trash, up, wifi-high…
 #
 # [modules.updates]
@@ -193,27 +193,6 @@ widgets = "tinted"
 # kitty reads it again at once; Alacritty follows the file; foot and GTK apps at their next start.
 apps = []                 # any of kitty, foot, alacritty, gtk
 
-[pet]
-# Companions living on the screen above your windows (clicks pass through all but them), as many
-# as you like: a "cat", a "fox", a "panda", a "tiger" or a "lion" along the foot of the screen,
-# a "bird" flying about and perching on the bar. Each has energy, hunger and wants attention: it
-# naps, asks to be fed, comes to find you. It sleeps after a minute without input (and stretches
-# and yawns when you're back), gets the zoomies when the machine is busy, sways to music, perks
-# up at notifications, and stalks and pounces on the pointer over the desktop and the bar; they
-# greet, chase and nap beside each other. Click one to stroke it; drag it to pick it up;
-# right-click for food, a ball, another animal, another pet, or to put it away.
-# Each is "animal" or "animal:coat". Coats: cat: tabby, ginger, black, white, tuxedo, siamese;
-# fox: red, arctic; bird: sparrow, robin, bluebird; panda: giant, brown; tiger: bengal, white;
-# lion: lion, lioness; any: wallpaper. No coat: the first.
-pets = []                 # e.g. ["cat:ginger", "fox", "panda", "lion:lioness"]
-sounds = true             # meows, yips, chirps, roars, bleats now and then; never in do-not-disturb
-volume = 40               # percent
-size = 100                # percent, 70 to 140
-bed = -1                  # their bed's place, in thousandths of the screen's width; -1 none
-                          # (a pet's menu puts one down: "Give them a bed")
-# Older configs name two pets instead: animal = "cat", coat = "", friend = "fox", friend_coat = "".
-# They're read only while there's no `pets` line.
-
 [sky]
 # Weather on the screen: things falling over the desktop, each at its own pace and depth, swayed
 # by a breeze, that settle along the foot of the screen, on the dock and on windows' tops (on
@@ -221,9 +200,7 @@ bed = -1                  # their bed's place, in thousandths of the screen's wi
 # window and its snow slides off in lumps. Where the shell sees the pointer (over the wallpaper,
 # widgets and the bar) it pushes what falls aside and sweeps drifts; resting still, snow settles
 # on it. A click on the wallpaper puffs it about; a drag there, let go, throws a snowball (a
-# handful of leaves or petals). Pets walk on the drift, leave tracks, get snowed on and shake it
-# off, leap at what falls, and mind the rain. Clicks on windows always go through; it holds
-# still while locked.
+# handful of leaves or petals). Clicks on windows always go through; it holds still while locked.
 kind = "off"              # off, snow, rain, leaves, petals, or weather (snow or rain when it's falling
                           # where [weather] is, with its wind; nothing while it's dry)
 amount = 50               # intensity, 10 to 300: past 100 a storm, gustier (and dearer to draw);

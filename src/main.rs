@@ -31,7 +31,6 @@ mod theme;
 mod transition;
 mod timers;
 mod palette;
-mod pet;
 mod power;
 mod privacy;
 mod reveal;

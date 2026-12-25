@@ -27,8 +27,6 @@ pub enum Prim {
     Line { points: Vec<(f32, f32)>, width: f32, color: Rgba },
     /// The space between a line and a level beneath it, filled: a graph's body.
     Area { points: Vec<(f32, f32)>, base: f32, color: Rgba },
-    /// A closed outline, filled: as smooth as its points are close (the pet's body and limbs).
-    Shape { points: Vec<(f32, f32)>, color: Rgba },
     Rect { x: f32, y: f32, w: f32, h: f32, radius: f32, color: Rgba },
     /// A card: a rounded surface in the container colour, outlined with a hairline, on a soft
     /// shadow that reaches up to 12px below it.
@@ -86,13 +84,6 @@ impl Prim {
             Prim::Ring { cx, cy, r, width, value, color } => {
                 for v in [*cx, *cy, *r, *width, *value * 4.0] {
                     f(h, v);
-                }
-                c(h, *color);
-            }
-            Prim::Shape { points, color } => {
-                for (x, y) in points {
-                    f(h, *x);
-                    f(h, *y);
                 }
                 c(h, *color);
             }
@@ -180,10 +171,6 @@ pub enum Action {
     ToggleSettings,
     CloseSettings,
     SettingsPage(usize),
-    /// On the Pets page: show this pet (by its place in the list), or the animals to add one.
-    SettingsPet(Option<usize>),
-    /// Settings open on the Pets page, showing this pet (from its right-click menu).
-    PetSettings(usize),
     SettingsEdit(Vec<String>),
     SetSetting(Vec<String>, crate::settings::Value),
     /// Bar › Arrangement: pick an item to move (None: let it go), and move it.
@@ -208,16 +195,6 @@ pub enum Action {
     DayToggle(usize),
     DayRemove(usize),
     DayClearDone,
-    /// A pet (by its place in `[pet] pets`): another animal, put away; another pet (this animal,
-    /// "panda" or "panda:brown"; empty: one not out yet). For them all: a bowl of food, a ball or
-    /// yarn to play with, a bed (put down or taken away).
-    PetNext(usize),
-    PetAway(usize),
-    PetAdd(String),
-    PetFeed,
-    PetPlay,
-    PetYarn,
-    PetBed(bool),
     LockNow,
     /// The wifi password prompt: ask for this network's password, send it, or let it be.
     WifiAsk(String),
@@ -408,12 +385,6 @@ impl Piece {
                         *y *= k;
                     }
                     *width *= k;
-                }
-                Prim::Shape { points, .. } => {
-                    for (x, y) in points.iter_mut() {
-                        *x *= k;
-                        *y *= k;
-                    }
                 }
                 Prim::Area { points, base, .. } => {
                     for (x, y) in points.iter_mut() {
